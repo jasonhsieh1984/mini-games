@@ -11,15 +11,15 @@
 
     /* Overlay Start / End Screen */
     #overlay {
-      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.82);
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.85);
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      text-align: center; padding: 24px; z-index: 20;
+      text-align: center; padding: 20px; z-index: 20;
     }
     #overlay h1 { font-size: clamp(28px, 6vw, 48px); letter-spacing: 3px; text-shadow: 0 0 14px #39ff14; margin-bottom: 10px; }
-    #overlay p { color: #cbd5e1; font-size: 14px; max-width: 440px; line-height: 1.6; margin-bottom: 18px; }
+    #overlay p { color: #cbd5e1; font-size: 13.5px; max-width: 480px; line-height: 1.55; margin-bottom: 14px; }
     .stats-box {
       border: 1px solid rgba(57, 255, 20, 0.4); background: rgba(57, 255, 20, 0.08);
-      padding: 10px 20px; border-radius: 8px; margin-bottom: 20px; font-size: 14px; color: #fff;
+      padding: 8px 18px; border-radius: 8px; margin-bottom: 18px; font-size: 13.5px; color: #fff;
     }
     #start-btn {
       background: #39ff14; color: #000; border: none; padding: 14px 36px;
@@ -31,19 +31,19 @@
     .touch-pad {
       position: fixed; bottom: 18px; left: 18px; z-index: 10;
       width: 132px; height: 132px; border-radius: 50%;
-      background: rgba(57, 255, 20, 0.12); border: 1.5px solid rgba(57, 255, 20, 0.32);
+      background: rgba(57, 255, 20, 0.11); border: 1.5px solid rgba(57, 255, 20, 0.30);
       display: flex; align-items: center; justify-content: center;
       pointer-events: auto;
     }
     .touch-knob {
       width: 46px; height: 46px; border-radius: 50%;
-      background: rgba(57, 255, 20, 0.28); border: 1.5px solid rgba(57, 255, 20, 0.6);
+      background: rgba(57, 255, 20, 0.26); border: 1.5px solid rgba(57, 255, 20, 0.58);
       pointer-events: none;
     }
     #smash-btn {
       position: fixed; bottom: 26px; right: 20px; z-index: 10;
       width: 84px; height: 84px; border-radius: 50%;
-      background: rgba(255, 170, 0, 0.18); border: 1.5px solid rgba(255, 170, 0, 0.45);
+      background: rgba(255, 170, 0, 0.16); border: 1.5px solid rgba(255, 170, 0, 0.42);
       color: rgba(255, 210, 100, 0.85); font-weight: 900; font-size: 13px; letter-spacing: 1px;
       display: flex; align-items: center; justify-content: center; text-align: center;
     }
@@ -59,7 +59,10 @@
 
   <div id="overlay">
     <h1 id="ov-title">CURVEBALL 3D</h1>
-    <p id="ov-desc">滑動畫面或左下虛擬搖桿移動拍面。觸球瞬間甩拍可拉出旋球弧線，中央發光甜區迎擊可觸發 SMASH 扣殺！</p>
+    <p id="ov-desc">
+      滑動畫面或左下虛擬搖桿移動拍面。每來回擊球 5 次提升速度與旋轉幅度！<br/>
+      擊中空間道具可啟動：防護網、磁力拍面、幽靈隱形球、空間傳送門等十大效果！
+    </p>
     <div class="stats-box" id="ov-best">BEST SCORE: 0 | MAX LEVEL: 1</div>
     <button id="start-btn" onclick="startGame()">START GAME</button>
   </div>
@@ -77,8 +80,9 @@
       W = canvas.width = window.innerWidth;
       H = canvas.height = window.innerHeight;
       cx = W / 2;
-      cy = H / 2 + 12;
-      scaleBase = Math.min(W * 0.44, H * 0.36);
+      cy = H / 2 + 10;
+      // 2x enlarged main viewport scale while fitting screen boundaries
+      scaleBase = Math.min(W * 0.48, H * 0.56);
     }
     window.addEventListener("resize", resize);
     resize();
@@ -109,7 +113,7 @@
       }
     }
 
-    // Level Color Themes (20% dimmed wall luminance)
+    // 8 Level Color Themes (20% dimmed wall luminance)
     const LEVEL_THEMES = [
       { wall: "#24a80e", player: "#39ff14", ai: "#ff4d2e" },
       { wall: "#009eb3", player: "#00f3ff", ai: "#ff5e3a" },
@@ -121,10 +125,25 @@
       { wall: "#b91c1c", player: "#ff3333", ai: "#ffd700" }
     ];
 
-    // Game Constants & State
-    const PADDLE_W = 0.44;
-    const PADDLE_H = 0.34;
+    // 10 Spatial Power-Up Definitions (Original 6 + New 2, 3, 4, 5)
+    const POWERUP_TYPES = [
+      { id: "LIFE",   label: "+1♥",  name: "EXTRA LIFE +1",      color: "#ff4d6d", bg: "rgba(255,77,109,0.28)" },
+      { id: "SPD",    label: "SPD+", name: "SPEED LEVEL +1",     color: "#ffd166", bg: "rgba(255,209,102,0.28)" },
+      { id: "SLOW",   label: "SLOW", name: "AI RETURN SLOW 20s", color: "#38bdf8", bg: "rgba(56,189,248,0.28)" },
+      { id: "SPIN5",  label: "SPN5", name: "MEGA SPIN x5",       color: "#e879f9", bg: "rgba(232,121,249,0.28)" },
+      { id: "PAD15",  label: "1.5X", name: "PLAYER PADDLE 1.5X", color: "#39ff14", bg: "rgba(57,255,20,0.28)" },
+      { id: "AI08",   label: "AI.8", name: "AI PADDLE 0.8X",     color: "#fb923c", bg: "rgba(251,146,60,0.28)" },
+      // New 2, 3, 4, 5:
+      { id: "WALL",   label: "WALL", name: "BARRIER SHIELD 15s", color: "#00f5d4", bg: "rgba(0,245,212,0.28)" },
+      { id: "MAGNET", label: "MAG",  name: "MAGNET PADDLE 15s",  color: "#a78bfa", bg: "rgba(167,139,250,0.28)" },
+      { id: "GHOST",  label: "GHST", name: "GHOST BALL x3",      color: "#cbd5e1", bg: "rgba(203,213,225,0.28)" },
+      { id: "WARP",   label: "WARP", name: "WORMHOLE WARP!",     color: "#3b82f6", bg: "rgba(59,130,246,0.32)" }
+    ];
+
+    const BASE_PADDLE_W = 0.44;
+    const BASE_PADDLE_H = 0.34;
     const BALL_R = 0.068;
+    const MAX_Y = 0.78;
 
     let running = false;
     let pausedTimer = 0;
@@ -139,23 +158,34 @@
     let rallyHits = 0;
     let speedLv = 1;
 
+    // Active Power-Up States
+    let aiSlowTimer = 0;        // 20s AI return slow
+    let megaSpinBounces = 0;    // 5 bounces amplified spin & speed
+    let playerPadScale = 1.0;   // 1.5x until point ends
+    let aiPadScale = 1.0;       // 0.8x until point ends
+    let barrierTimer = 0;       // #2: 15s rear barrier shield (also blocks 1 miss)
+    let magnetTimer = 0;        // #3: 15s magnet paddle attraction
+    let ghostRallies = 0;       // #4: 3 rallies invisible ball to AI
+    let warpFreezeTimer = 0;    // #5: brief 0.16s wormhole jump effect
+    let warpTarget = null;
+
     let bestScore = parseInt(localStorage.getItem("cb3d_best_score") || "0", 10);
     let maxLevel = parseInt(localStorage.getItem("cb3d_max_level") || "1", 10);
     ovBest.textContent = `BEST SCORE: ${bestScore} | MAX LEVEL: ${maxLevel}`;
 
-    // Entities in normalized 3D coords: x in [-1,1], y in [-0.78, 0.78], z in [0 (player), 1 (AI)]
-    const MAX_Y = 0.78;
-    let ball = { x: 0, y: 0, z: 0.15, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, trail: [], smash: false };
-    let player = { x: 0, y: 0, vx: 0, vy: 0, prevX: 0, prevY: 0 };
-    let ai = { x: 0, y: 0 };
+    let ball = { x: 0, y: 0, z: 0.15, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, trail: [], smash: false, spinAngle: 0 };
+    let player = { x: 0, y: 0, vx: 0, vy: 0, prevX: 0, prevY: 0, bounceAnim: 0, hitDotX: 0, hitDotY: 0 };
+    let ai = { x: 0, y: 0, bounceAnim: 0 };
 
+    let items = [];
+    let itemSpawnTimer = 2.5;
     let shards = [];
     let cracks = [];
     let ripples = [];
     let bannerText = "";
     let bannerTimer = 0;
 
-    function showBanner(txt, dur = 1.2) {
+    function showBanner(txt, dur = 1.25) {
       bannerText = txt;
       bannerTimer = dur;
     }
@@ -170,6 +200,15 @@
       };
     }
 
+    function resetRoundEffects() {
+      playerPadScale = 1.0;
+      aiPadScale = 1.0;
+      megaSpinBounces = 0;
+      ghostRallies = 0;
+      warpFreezeTimer = 0;
+      warpTarget = null;
+    }
+
     function resetBall(serveToAI = true) {
       ball.x = 0;
       ball.y = 0;
@@ -178,8 +217,11 @@
       ball.spinY = 0;
       ball.trail = [];
       ball.smash = false;
+      ball.spinAngle = 0;
       rallyHits = 0;
       speedLv = 1;
+      resetRoundEffects();
+
       const baseSpd = 0.62 + level * 0.035;
       ball.vx = (Math.random() - 0.5) * 0.35;
       ball.vy = (Math.random() - 0.5) * 0.28;
@@ -192,6 +234,10 @@
       missesLeft = 3;
       score = 0;
       combo = 0;
+      aiSlowTimer = 0;
+      barrierTimer = 0;
+      magnetTimer = 0;
+      items = [];
       shards = [];
       cracks = [];
       ripples = [];
@@ -199,8 +245,86 @@
       overlay.style.display = "none";
       running = true;
       resetBall(true);
+      itemSpawnTimer = 2.0;
       showBanner("LEVEL 1 - FIGHT!", 1.3);
       playTone(520, "square", 0.15, 0.15, 220);
+    }
+
+    function spawnItem() {
+      if (items.length >= 2) return;
+      const spec = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
+      const drifting = Math.random() < 0.65;
+      items.push({
+        spec,
+        x: (Math.random() - 0.5) * 1.35,
+        y: (Math.random() - 0.5) * (MAX_Y * 1.35),
+        z: 0.20 + Math.random() * 0.60,
+        vx: drifting ? (Math.random() - 0.5) * 0.36 : 0,
+        vy: drifting ? (Math.random() - 0.5) * 0.30 : 0,
+        vz: drifting ? (Math.random() - 0.5) * 0.14 : 0,
+        r: 0.095,
+        life: 14.0,
+        pulse: Math.random() * Math.PI * 2
+      });
+    }
+
+    function activatePowerup(item) {
+      const id = item.spec.id;
+      const p = project(item.x, item.y, item.z);
+      ripples.push({ x: p.sx, y: p.sy, r: 12, alpha: 1.0, color: item.spec.color });
+      for (let i = 0; i < 16; i++) {
+        const ang = (i / 16) * Math.PI * 2;
+        const spd = 90 + Math.random() * 180;
+        shards.push({
+          x: p.sx, y: p.sy,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          size: 5 * p.scale,
+          rot: ang,
+          vrot: 6,
+          color: item.spec.color,
+          alpha: 0.95
+        });
+      }
+      playTone(660, "sine", 0.16, 0.18, 440);
+      showBanner(item.spec.name, 1.35);
+
+      if (id === "LIFE") {
+        missesLeft = Math.min(5, missesLeft + 1);
+      } else if (id === "SPD") {
+        speedLv = Math.min(20, speedLv + 1);
+        rallyHits = Math.max(rallyHits, (speedLv - 1) * 5);
+        ball.vz *= 1.08;
+      } else if (id === "SLOW") {
+        aiSlowTimer = 20.0;
+        if (ball.vz < 0) ball.vz *= 0.65;
+      } else if (id === "SPIN5") {
+        megaSpinBounces = 5;
+        ball.spinX *= 1.45;
+        ball.spinY *= 1.45;
+        ball.vz *= 1.12;
+      } else if (id === "PAD15") {
+        playerPadScale = 1.5;
+      } else if (id === "AI08") {
+        aiPadScale = 0.8;
+      } else if (id === "WALL") {
+        barrierTimer = 15.0;
+      } else if (id === "MAGNET") {
+        magnetTimer = 15.0;
+      } else if (id === "GHOST") {
+        ghostRallies = 3;
+      } else if (id === "WARP") {
+        // #5 Wormhole Warp: pull into portal and emerge at symmetric opposite (X, Y)
+        warpFreezeTimer = 0.16;
+        warpTarget = {
+          x: Math.max(-0.85, Math.min(0.85, -item.x)),
+          y: Math.max(-MAX_Y * 0.85, Math.min(MAX_Y * 0.85, -item.y)),
+          z: item.z
+        };
+        const wp = project(warpTarget.x, warpTarget.y, warpTarget.z);
+        ripples.push({ x: wp.sx, y: wp.sy, r: 8, alpha: 1.0, color: "#60a5fa" });
+        playTone(300, "sawtooth", 0.2, 0.16, 750);
+      }
     }
 
     function spawnGlassBreak(nx, ny, nz, colorHex) {
@@ -239,8 +363,10 @@
       const dy = (e.clientY - lastPtrY) / (scaleBase * 0.72);
       lastPtrX = e.clientX;
       lastPtrY = e.clientY;
-      player.x = Math.max(-1 + PADDLE_W / 2, Math.min(1 - PADDLE_W / 2, player.x + dx));
-      player.y = Math.max(-MAX_Y + PADDLE_H / 2, Math.min(MAX_Y - PADDLE_H / 2, player.y + dy));
+      const pw = BASE_PADDLE_W * playerPadScale;
+      const ph = BASE_PADDLE_H * playerPadScale;
+      player.x = Math.max(-1 + pw / 2, Math.min(1 - pw / 2, player.x + dx));
+      player.y = Math.max(-MAX_Y + ph / 2, Math.min(MAX_Y - ph / 2, player.y + dy));
     });
     window.addEventListener("pointerup", () => { pointerActive = false; });
 
@@ -289,21 +415,19 @@
       joyVec.y = dy / maxR;
     }
 
-    // Spin button impulse
     let spinBoostTimer = 0;
     document.getElementById("smash-btn").addEventListener("touchstart", (e) => {
       e.preventDefault();
-      spinBoostTimer = 0.25;
+      spinBoostTimer = 0.28;
       playTone(680, "sine", 0.08, 0.12, 200);
     }, { passive: false });
 
-    // Keyboard fallback
     const keys = {};
     window.addEventListener("keydown", (e) => { keys[e.key.toLowerCase()] = true; });
     window.addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
 
     function update(dt) {
-      // Update glass shards
+      // Visual particles & timers
       for (let i = shards.length - 1; i >= 0; i--) {
         const s = shards[i];
         s.x += s.vx * dt;
@@ -326,6 +450,8 @@
       if (shakeTime > 0) shakeTime -= dt;
       if (bannerTimer > 0) bannerTimer -= dt;
       if (spinBoostTimer > 0) spinBoostTimer -= dt;
+      if (player.bounceAnim > 0) player.bounceAnim = Math.max(0, player.bounceAnim - dt * 4.5);
+      if (ai.bounceAnim > 0) ai.bounceAnim = Math.max(0, ai.bounceAnim - dt * 4.5);
 
       if (!running) return;
 
@@ -334,7 +460,7 @@
         return;
       }
 
-      // 2-second freeze after glass break
+      // 2-second freeze after glass shatter
       if (pausedTimer > 0) {
         pausedTimer -= dt;
         if (pausedTimer <= 0) {
@@ -362,7 +488,48 @@
         return;
       }
 
-      // Move player via joystick / keyboard
+      // Wormhole Warp transition
+      if (warpFreezeTimer > 0) {
+        warpFreezeTimer -= dt;
+        if (warpFreezeTimer <= 0 && warpTarget) {
+          ball.x = warpTarget.x;
+          ball.y = warpTarget.y;
+          ball.trail = [];
+          warpTarget = null;
+        }
+        return;
+      }
+
+      // Timed Buffs Countdown
+      if (aiSlowTimer > 0) aiSlowTimer = Math.max(0, aiSlowTimer - dt);
+      if (barrierTimer > 0) barrierTimer = Math.max(0, barrierTimer - dt);
+      if (magnetTimer > 0) magnetTimer = Math.max(0, magnetTimer - dt);
+
+      // Spawn & Drift Spatial Items
+      itemSpawnTimer -= dt;
+      if (itemSpawnTimer <= 0) {
+        spawnItem();
+        itemSpawnTimer = 5.5 + Math.random() * 4.0;
+      }
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        it.life -= dt;
+        it.pulse += dt * 4.5;
+        if (it.life <= 0) {
+          items.splice(i, 1);
+          continue;
+        }
+        it.x += it.vx * dt;
+        it.y += it.vy * dt;
+        it.z += it.vz * dt;
+        if (it.x < -0.82 || it.x > 0.82) { it.vx *= -1; it.x = Math.max(-0.82, Math.min(0.82, it.x)); }
+        if (it.y < -MAX_Y * 0.82 || it.y > MAX_Y * 0.82) { it.vy *= -1; it.y = Math.max(-MAX_Y * 0.82, Math.min(MAX_Y * 0.82, it.y)); }
+        if (it.z < 0.16 || it.z > 0.84) { it.vz *= -1; it.z = Math.max(0.16, Math.min(0.84, it.z)); }
+      }
+
+      // Move Player Paddle
+      const pw = BASE_PADDLE_W * playerPadScale;
+      const ph = BASE_PADDLE_H * playerPadScale;
       let moveX = joyVec.x;
       let moveY = joyVec.y;
       if (keys["arrowleft"] || keys["a"]) moveX -= 1;
@@ -371,55 +538,83 @@
       if (keys["arrowdown"] || keys["s"]) moveY += 1;
 
       const padSpd = 1.65;
-      player.x = Math.max(-1 + PADDLE_W / 2, Math.min(1 - PADDLE_W / 2, player.x + moveX * padSpd * dt));
-      player.y = Math.max(-MAX_Y + PADDLE_H / 2, Math.min(MAX_Y - PADDLE_H / 2, player.y + moveY * padSpd * dt));
+      player.x = Math.max(-1 + pw / 2, Math.min(1 - pw / 2, player.x + moveX * padSpd * dt));
+      player.y = Math.max(-MAX_Y + ph / 2, Math.min(MAX_Y - ph / 2, player.y + moveY * padSpd * dt));
 
       player.vx = (player.x - player.prevX) / Math.max(dt, 0.001);
       player.vy = (player.y - player.prevY) / Math.max(dt, 0.001);
       player.prevX = player.x;
       player.prevY = player.y;
 
-      // AI tracking (8 distinct difficulty tiers)
-      const aiTrackSpd = 0.72 + level * 0.22;
-      const aiErr = Math.max(0.01, 0.16 - level * 0.018);
+      // AI Tracking (Impaired if Ghost Ball is active)
+      const aiW = BASE_PADDLE_W * aiPadScale;
+      const aiH = BASE_PADDLE_H * aiPadScale;
+      const ghostBlind = (ghostRallies > 0 && ball.vz > 0 && ball.z > 0.32);
+      const aiTrackSpd = (0.72 + level * 0.22) * (ghostBlind ? 0.35 : 1.0);
+      const aiErr = Math.max(0.01, 0.16 - level * 0.018) + (ghostBlind ? 0.28 : 0);
+
       const targetX = ball.vz > 0 ? ball.x + Math.sin(performance.now() * 0.004) * aiErr : 0;
       const targetY = ball.vz > 0 ? ball.y + Math.cos(performance.now() * 0.003) * aiErr : 0;
       ai.x += Math.sign(targetX - ai.x) * Math.min(Math.abs(targetX - ai.x), aiTrackSpd * dt);
       ai.y += Math.sign(targetY - ai.y) * Math.min(Math.abs(targetY - ai.y), aiTrackSpd * dt);
-      ai.x = Math.max(-1 + PADDLE_W / 2, Math.min(1 - PADDLE_W / 2, ai.x));
-      ai.y = Math.max(-MAX_Y + PADDLE_H / 2, Math.min(MAX_Y - PADDLE_H / 2, ai.y));
+      ai.x = Math.max(-1 + aiW / 2, Math.min(1 - aiW / 2, ai.x));
+      ai.y = Math.max(-MAX_Y + aiH / 2, Math.min(MAX_Y - aiH / 2, ai.y));
 
-      // Magnus Spin Curve Physics
-      ball.vx += ball.spinX * dt * 1.45;
-      ball.vy += ball.spinY * dt * 1.45;
+      // #3 Magnet Paddle gentle trajectory pull when ball approaches player
+      if (magnetTimer > 0 && ball.vz < 0 && ball.z < 0.55) {
+        ball.vx += (player.x - ball.x) * 2.2 * dt;
+        ball.vy += (player.y - ball.y) * 2.2 * dt;
+      }
+
+      // Magnus Spin Curve Physics (Scales up with speedLv and megaSpinBounces)
+      const curveMult = 1.45 * (1 + (speedLv - 1) * 0.045) * (megaSpinBounces > 0 ? 1.65 : 1.0);
+      ball.vx += ball.spinX * dt * curveMult;
+      ball.vy += ball.spinY * dt * curveMult;
+      ball.spinAngle += Math.hypot(ball.spinX, ball.spinY) * dt * 11;
 
       const prevZ = ball.z;
       ball.x += ball.vx * dt;
       ball.y += ball.vy * dt;
       ball.z += ball.vz * dt;
 
-      // Record trail
+      // Record Trail
       ball.trail.push({ x: ball.x, y: ball.y, z: ball.z, smash: ball.smash });
       if (ball.trail.length > 16) ball.trail.shift();
 
-      // Wall bounces (Do NOT increment rallyHits)
+      // Check 3D Spatial Item Collision
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        const distXY = Math.hypot(ball.x - it.x, ball.y - it.y);
+        const distZ = Math.abs(ball.z - it.z);
+        if (distXY <= BALL_R + it.r * 1.15 && distZ <= 0.11) {
+          items.splice(i, 1);
+          activatePowerup(it);
+          break;
+        }
+      }
+
+      // Wall Bounces (Does NOT increment rallyHits, decrements megaSpinBounces if active)
+      let hitWall = false;
       if (ball.x - BALL_R < -1) {
         ball.x = -1 + BALL_R;
         ball.vx = Math.abs(ball.vx);
-        playTone(240, "triangle", 0.05, 0.09);
+        hitWall = true;
       } else if (ball.x + BALL_R > 1) {
         ball.x = 1 - BALL_R;
         ball.vx = -Math.abs(ball.vx);
-        playTone(240, "triangle", 0.05, 0.09);
+        hitWall = true;
       }
-
       if (ball.y - BALL_R < -MAX_Y) {
         ball.y = -MAX_Y + BALL_R;
         ball.vy = Math.abs(ball.vy);
-        playTone(240, "triangle", 0.05, 0.09);
+        hitWall = true;
       } else if (ball.y + BALL_R > MAX_Y) {
         ball.y = MAX_Y - BALL_R;
         ball.vy = -Math.abs(ball.vy);
+        hitWall = true;
+      }
+      if (hitWall) {
+        if (megaSpinBounces > 0) megaSpinBounces--;
         playTone(240, "triangle", 0.05, 0.09);
       }
 
@@ -430,28 +625,34 @@
         const t = prevZ / Math.max(prevZ - ball.z, 0.0001);
         const hitX = ball.x - ball.vx * dt * (1 - t);
         const hitY = ball.y - ball.vy * dt * (1 - t);
-        const tolX = PADDLE_W / 2 + BALL_R * 0.92;
-        const tolY = PADDLE_H / 2 + BALL_R * 0.92;
+        const tolX = pw / 2 + BALL_R * 0.92;
+        const tolY = ph / 2 + BALL_R * 0.92;
 
         if (Math.abs(hitX - player.x) <= tolX && Math.abs(hitY - player.y) <= tolY) {
-          // Successful player hit!
+          // Player Paddle Hit!
           ball.z = 0.005;
           rallyHits++;
-          speedLv = Math.min(20, 1 + Math.floor(rallyHits / 4));
+          // Every 5 paddle-to-paddle hits increases speed & curve tier (max 20)
+          speedLv = Math.min(20, 1 + Math.floor(rallyHits / 5));
 
-          const baseVz = (0.68 + level * 0.04) * (1 + (speedLv - 1) * 0.055);
-          const offX = (hitX - player.x) / (PADDLE_W / 2);
-          const offY = (hitY - player.y) / (PADDLE_H / 2);
+          const baseVz = (0.68 + level * 0.04) * (1 + (speedLv - 1) * 0.06) * (megaSpinBounces > 0 ? 1.15 : 1.0);
+          const offX = (hitX - player.x) / (pw / 2);
+          const offY = (hitY - player.y) / (ph / 2);
 
-          // Spin calculation from paddle velocity + optional SPIN button boost
+          // Spin scales up with speedLv
+          const spinScale = 1 + (speedLv - 1) * 0.05;
           const boost = spinBoostTimer > 0 ? 1.65 : 1.0;
-          ball.spinX = Math.max(-1.6, Math.min(1.6, player.vx * 0.42 * boost + (spinBoostTimer > 0 ? offX * 0.9 : 0)));
-          ball.spinY = Math.max(-1.4, Math.min(1.4, player.vy * 0.42 * boost + (spinBoostTimer > 0 ? offY * 0.8 : 0)));
+          ball.spinX = Math.max(-2.2, Math.min(2.2, (player.vx * 0.44 * boost + (spinBoostTimer > 0 ? offX * 0.9 : 0)) * spinScale));
+          ball.spinY = Math.max(-2.0, Math.min(2.0, (player.vy * 0.44 * boost + (spinBoostTimer > 0 ? offY * 0.8 : 0)) * spinScale));
 
           ball.vx = offX * 0.72 + player.vx * 0.18;
           ball.vy = offY * 0.62 + player.vy * 0.18;
 
-          // Sweet spot SMASH check
+          // Trigger paddle contact elastic bounce animation
+          player.bounceAnim = 1.0;
+          player.hitDotX = hitX;
+          player.hitDotY = hitY;
+
           const isSweet = Math.abs(offX) < 0.34 && Math.abs(offY) < 0.34;
           const spinMag = Math.hypot(ball.spinX, ball.spinY);
 
@@ -472,9 +673,21 @@
             }
           }
 
+          if (megaSpinBounces > 0) megaSpinBounces--;
+          if (ghostRallies > 0) ghostRallies--;
+
           const p = project(hitX, hitY, 0);
-          ripples.push({ x: p.sx, y: p.sy, r: 16, alpha: 0.9, color: theme.player });
-          playTone(340 + rallyHits * 22, "square", 0.11, 0.16, 120);
+          ripples.push({ x: p.sx, y: p.sy, r: 16, alpha: 0.95, color: theme.player });
+          playTone(340 + rallyHits * 20, "square", 0.11, 0.16, 120);
+        } else if (barrierTimer > 0) {
+          // #2 Barrier Wall saves player from miss!
+          barrierTimer = 0;
+          ball.z = 0.01;
+          ball.vz = Math.abs(ball.vz);
+          const p = project(hitX, hitY, 0);
+          ripples.push({ x: p.sx, y: p.sy, r: 24, alpha: 1.0, color: "#00f5d4" });
+          showBanner("BARRIER SAVED!", 1.0);
+          playTone(480, "sine", 0.18, 0.18, 320);
         } else {
           // Player Missed -> Green Glass Shatter + 2s Pause
           missesLeft--;
@@ -487,28 +700,34 @@
 
       // AI Plane Crossing (Z >= 1)
       if (ball.vz > 0 && prevZ <= 1 && ball.z >= 1) {
-        const tolX = PADDLE_W / 2 + BALL_R * 0.85;
-        const tolY = PADDLE_H / 2 + BALL_R * 0.85;
+        const tolX = aiW / 2 + BALL_R * 0.85;
+        const tolY = aiH / 2 + BALL_R * 0.85;
 
         if (Math.abs(ball.x - ai.x) <= tolX && Math.abs(ball.y - ai.y) <= tolY) {
-          // AI Hits back
+          // AI Paddle Hit!
           ball.z = 0.995;
           rallyHits++;
-          speedLv = Math.min(20, 1 + Math.floor(rallyHits / 4));
+          speedLv = Math.min(20, 1 + Math.floor(rallyHits / 5));
+          ai.bounceAnim = 1.0;
 
-          const baseVz = (0.68 + level * 0.04) * (1 + (speedLv - 1) * 0.055);
+          // #3 AI Slow 20s only slows AI return, player return remains full speed
+          const slowMult = aiSlowTimer > 0 ? 0.62 : 1.0;
+          const baseVz = (0.68 + level * 0.04) * (1 + (speedLv - 1) * 0.06) * slowMult;
           ball.vz = -baseVz;
           ball.smash = false;
 
-          const aiSpinPower = 0.25 + level * 0.11;
+          const spinScale = 1 + (speedLv - 1) * 0.05;
+          const aiSpinPower = (0.25 + level * 0.11) * spinScale;
           ball.spinX = (Math.random() - 0.5) * 2 * aiSpinPower;
           ball.spinY = (Math.random() - 0.5) * 1.6 * aiSpinPower;
-          ball.vx = ((ball.x - ai.x) / (PADDLE_W / 2)) * 0.65 - ball.spinX * 0.35;
-          ball.vy = ((ball.y - ai.y) / (PADDLE_H / 2)) * 0.55 - ball.spinY * 0.35;
+          ball.vx = ((ball.x - ai.x) / (aiW / 2)) * 0.65 - ball.spinX * 0.35;
+          ball.vy = ((ball.y - ai.y) / (aiH / 2)) * 0.55 - ball.spinY * 0.35;
+
+          if (megaSpinBounces > 0) megaSpinBounces--;
 
           const p = project(ball.x, ball.y, 1);
           ripples.push({ x: p.sx, y: p.sy, r: 10, alpha: 0.85, color: theme.ai });
-          playTone(280 + rallyHits * 20, "sawtooth", 0.1, 0.13, -60);
+          playTone(280 + rallyHits * 18, "sawtooth", 0.1, 0.13, -60);
         } else {
           // Player Scores! -> AI-Colored Glass Shatter + 2s Pause
           playerWins++;
@@ -552,7 +771,7 @@
 
       const theme = LEVEL_THEMES[(level - 1) % LEVEL_THEMES.length];
 
-      // 1. Draw 3D Corridor Tunnel (Dimmed 20% for clear foreground contrast)
+      // 1. 3D Corridor Tunnel (Dimmed 20% for clear foreground contrast)
       ctx.strokeStyle = theme.wall;
       ctx.lineWidth = 1.4;
       const steps = 6;
@@ -563,7 +782,6 @@
         ctx.globalAlpha = i === 0 ? 0.72 : 0.36;
         ctx.strokeRect(tl.sx, tl.sy, br.sx - tl.sx, br.sy - tl.sy);
       }
-      // Corner longitudinal lines
       ctx.globalAlpha = 0.42;
       const corners = [[-1, -MAX_Y], [1, -MAX_Y], [1, MAX_Y], [-1, MAX_Y]];
       corners.forEach(([x, y]) => {
@@ -586,17 +804,58 @@
       }
       ctx.globalAlpha = 1;
 
-      // 2. AI Paddle (Far End Z=1)
-      const aiTL = project(ai.x - PADDLE_W / 2, ai.y - PADDLE_H / 2, 1);
-      const aiBR = project(ai.x + PADDLE_W / 2, ai.y + PADDLE_H / 2, 1);
+      // 2. AI Paddle (Far End Z=1, scaled by aiPadScale & bounceAnim)
+      const aiBounce = 1 + Math.sin(ai.bounceAnim * Math.PI) * 0.14;
+      const aiW = BASE_PADDLE_W * aiPadScale * aiBounce;
+      const aiH = BASE_PADDLE_H * aiPadScale * aiBounce;
+      const aiTL = project(ai.x - aiW / 2, ai.y - aiH / 2, 1);
+      const aiBR = project(ai.x + aiW / 2, ai.y + aiH / 2, 1);
       ctx.fillStyle = theme.ai + "33";
       ctx.strokeStyle = theme.ai;
       ctx.lineWidth = 2;
       ctx.fillRect(aiTL.sx, aiTL.sy, aiBR.sx - aiTL.sx, aiBR.sy - aiTL.sy);
       ctx.strokeRect(aiTL.sx, aiTL.sy, aiBR.sx - aiTL.sx, aiBR.sy - aiTL.sy);
 
-      // 3. Ball Curve Ribbon Trail & Orange-Yellow Glowing Ball
-      if (pausedTimer <= 0) {
+      // 3. Spatial Drifting Power-Up Items (Perspective scaled by Z depth)
+      items.forEach((it) => {
+        const ip = project(it.x, it.y, it.z);
+        const ir = Math.max(8, it.r * scaleBase * ip.scale * (1 + Math.sin(it.pulse) * 0.08));
+
+        // Subtle depth ring on tunnel wall at item's Z
+        const ztl = project(-1, -MAX_Y, it.z);
+        const zbr = project(1, MAX_Y, it.z);
+        ctx.save();
+        ctx.strokeStyle = it.spec.color;
+        ctx.globalAlpha = 0.18;
+        ctx.setLineDash([6, 6]);
+        ctx.strokeRect(ztl.sx, ztl.sy, zbr.sx - ztl.sx, zbr.sy - ztl.sy);
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(ip.sx, ip.sy, ir, 0, Math.PI * 2);
+        ctx.fillStyle = it.spec.bg;
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.5, 2.4 * ip.scale);
+        ctx.strokeStyle = it.spec.color;
+        ctx.stroke();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = `bold ${Math.max(9, Math.round(12 * ip.scale))}px monospace`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(it.spec.label, ip.sx, ip.sy);
+        ctx.restore();
+      });
+
+      // 4. Ball Curve Ribbon Trail, Spin Direction/Power Effects & Orange-Yellow Ball
+      if (pausedTimer <= 0 && warpFreezeTimer <= 0) {
+        const isGhostFade = (ghostRallies > 0 && ball.vz > 0 && ball.z > 0.30);
+        const ghostAlpha = isGhostFade ? (0.16 + Math.abs(Math.sin(performance.now() * 0.02)) * 0.18) : 1.0;
+
+        ctx.save();
+        ctx.globalAlpha = ghostAlpha;
+
         for (let i = 0; i < ball.trail.length; i++) {
           const tr = ball.trail[i];
           const tp = project(tr.x, tr.y, tr.z);
@@ -610,48 +869,120 @@
         }
 
         const bp = project(ball.x, ball.y, ball.z);
-        const br = Math.max(4, BALL_R * scaleBase * bp.scale);
+        const br = Math.max(5, BALL_R * scaleBase * bp.scale);
 
-        // Spin aura ring
+        // Spin Direction & Power Visualization (Concentric rotating arcs + directional arrow)
         const spinMag = Math.hypot(ball.spinX, ball.spinY);
-        if (spinMag > 0.25) {
-          ctx.beginPath();
-          ctx.arc(bp.sx, bp.sy, br * 1.38, 0, Math.PI * 2);
-          ctx.strokeStyle = ball.smash ? "#ff3b1f" : "#ff8800";
-          ctx.lineWidth = 2;
-          ctx.stroke();
+        if (spinMag > 0.18) {
+          const spinDir = ball.spinX >= 0 ? 1 : -1;
+          const rings = spinMag > 0.85 ? 2 : 1;
+          const arcSpan = Math.min(Math.PI * 1.45, 0.7 + spinMag * 0.95);
+
+          for (let rIdx = 0; rIdx < rings; rIdx++) {
+            const ringR = br * (1.34 + rIdx * 0.28);
+            const startAng = ball.spinAngle * spinDir + rIdx * 1.2;
+            const endAng = startAng + arcSpan * spinDir;
+
+            ctx.beginPath();
+            ctx.arc(bp.sx, bp.sy, ringR, startAng, endAng, spinDir < 0);
+            ctx.strokeStyle = ball.smash ? "#ff3b1f" : (megaSpinBounces > 0 ? "#e879f9" : "#ff9900");
+            ctx.lineWidth = Math.max(1.8, 2.6 * bp.scale);
+            ctx.stroke();
+
+            // Directional arrowhead at tip of spin arc
+            const tipX = bp.sx + Math.cos(endAng) * ringR;
+            const tipY = bp.sy + Math.sin(endAng) * ringR;
+            const tangent = endAng + (Math.PI / 2) * spinDir;
+            const arrLen = Math.max(4, 6.5 * bp.scale);
+            ctx.beginPath();
+            ctx.moveTo(tipX, tipY);
+            ctx.lineTo(tipX - Math.cos(tangent - 0.5) * arrLen, tipY - Math.sin(tangent - 0.5) * arrLen);
+            ctx.moveTo(tipX, tipY);
+            ctx.lineTo(tipX - Math.cos(tangent + 0.5) * arrLen, tipY - Math.sin(tangent + 0.5) * arrLen);
+            ctx.stroke();
+          }
         }
 
+        // Core Glowing Orange-Yellow Ball
         const grad = ctx.createRadialGradient(bp.sx - br * 0.3, bp.sy - br * 0.3, br * 0.1, bp.sx, bp.sy, br);
-        grad.addColorStop(0, "#fff6cc");
+        grad.addColorStop(0, "#fff8d6");
         grad.addColorStop(0.45, "#ffbb00");
         grad.addColorStop(1, "#ff6600");
         ctx.beginPath();
         ctx.arc(bp.sx, bp.sy, br, 0, Math.PI * 2);
         ctx.fillStyle = grad;
         ctx.fill();
+        ctx.restore();
       }
 
-      // 4. Player Translucent Paddle + Sweet Spot Box (Near End Z=0)
-      const pTL = project(player.x - PADDLE_W / 2, player.y - PADDLE_H / 2, 0);
-      const pBR = project(player.x + PADDLE_W / 2, player.y + PADDLE_H / 2, 0);
-      const pw = pBR.sx - pTL.sx;
-      const ph = pBR.sy - pTL.sy;
+      // 5. #2 Rear Barrier Shield Wall (if active)
+      if (barrierTimer > 0) {
+        const btl = project(-1, -MAX_Y, 0);
+        const bbr = project(1, MAX_Y, 0);
+        ctx.save();
+        ctx.fillStyle = "rgba(0, 245, 212, 0.11)";
+        ctx.fillRect(btl.sx, btl.sy, bbr.sx - btl.sx, bbr.sy - btl.sy);
+        ctx.strokeStyle = "#00f5d4";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(btl.sx, btl.sy, bbr.sx - btl.sx, bbr.sy - btl.sy);
+        ctx.restore();
+      }
 
-      ctx.fillStyle = theme.player + "22";
-      ctx.strokeStyle = theme.player;
-      ctx.lineWidth = 2.6;
-      ctx.fillRect(pTL.sx, pTL.sy, pw, ph);
-      ctx.strokeRect(pTL.sx, pTL.sy, pw, ph);
+      // 6. Player Translucent Paddle + Elastic Bounce + Contact Spark + Sweet Spot Box
+      const bounceScale = 1 + Math.sin(player.bounceAnim * Math.PI) * 0.16;
+      const pw = BASE_PADDLE_W * playerPadScale * bounceScale;
+      const ph = BASE_PADDLE_H * playerPadScale * bounceScale;
+      const pTL = project(player.x - pw / 2, player.y - ph / 2, 0);
+      const pBR = project(player.x + pw / 2, player.y + ph / 2, 0);
+      const drawW = pBR.sx - pTL.sx;
+      const drawH = pBR.sy - pTL.sy;
+
+      // #3 Magnet aura beam if active
+      if (magnetTimer > 0 && ball.vz < 0 && ball.z < 0.55) {
+        const bp = project(ball.x, ball.y, ball.z);
+        const pp = project(player.x, player.y, 0);
+        ctx.save();
+        ctx.strokeStyle = "rgba(167, 139, 250, 0.45)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(pp.sx, pp.sy);
+        ctx.lineTo(bp.sx, bp.sy);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = player.bounceAnim > 0.1 ? theme.player + "44" : theme.player + "22";
+      ctx.strokeStyle = magnetTimer > 0 ? "#c4b5fd" : theme.player;
+      ctx.lineWidth = 2.6 + player.bounceAnim * 2.2;
+      ctx.fillRect(pTL.sx, pTL.sy, drawW, drawH);
+      ctx.strokeRect(pTL.sx, pTL.sy, drawW, drawH);
+
+      // Paddle Contact Bounce Flash Ring at Exact Hit Spot
+      if (player.bounceAnim > 0.05) {
+        const hp = project(player.hitDotX, player.hitDotY, 0);
+        ctx.save();
+        ctx.globalAlpha = player.bounceAnim;
+        ctx.beginPath();
+        ctx.arc(hp.sx, hp.sy, (1.15 - player.bounceAnim) * 58 + 10, 0, Math.PI * 2);
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(hp.sx, hp.sy, 8 * player.bounceAnim, 0, Math.PI * 2);
+        ctx.fillStyle = "#fff8d6";
+        ctx.fill();
+        ctx.restore();
+      }
 
       // Sweet Spot Center Frame
-      const sw = pw * 0.34;
-      const sh = ph * 0.34;
-      ctx.strokeStyle = "rgba(255, 220, 80, 0.75)";
+      const sw = drawW * 0.34;
+      const sh = drawH * 0.34;
+      ctx.strokeStyle = "rgba(255, 220, 80, 0.78)";
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(pTL.sx + (pw - sw) / 2, pTL.sy + (ph - sh) / 2, sw, sh);
+      ctx.strokeRect(pTL.sx + (drawW - sw) / 2, pTL.sy + (drawH - sh) / 2, sw, sh);
 
-      // 5. Hit Ripples & Glass Shatter Effects
+      // 7. Hit Ripples & Glass Shatter Effects
       ripples.forEach((rp) => {
         ctx.save();
         ctx.globalAlpha = Math.max(0, rp.alpha);
@@ -693,28 +1024,45 @@
         ctx.restore();
       });
 
-      // 6. Top HUD
+      // 8. Top HUD & Active Buff Status Bar
       ctx.fillStyle = "#ffffff";
       ctx.font = "bold 14px monospace";
       ctx.textAlign = "left";
       ctx.fillText(`LV ${level}/8  WINS ${playerWins}/5`, 14, 24);
       ctx.fillStyle = "#ffaa00";
-      ctx.fillText(`SPD LV ${speedLv}/20`, 14, 44);
+      ctx.fillText(`SPD ${speedLv}/20`, 14, 44);
 
       ctx.textAlign = "right";
       ctx.fillStyle = theme.player;
-      ctx.fillText(`MISS LEFT: ${"●".repeat(missesLeft)}${"○".repeat(Math.max(0, 3 - missesLeft))}`, W - 110, 24);
+      ctx.fillText(`LIFE: ${"♥".repeat(Math.max(0, missesLeft))}`, W - 14, 24);
       ctx.fillStyle = "#cbd5e1";
-      ctx.fillText(`SCORE: ${score}`, W - 110, 44);
+      ctx.fillText(`SCORE: ${score}`, W - 14, 44);
+
+      // Active Power-Up Status Pills
+      const activeBuffs = [];
+      if (aiSlowTimer > 0) activeBuffs.push(`SLOW ${Math.ceil(aiSlowTimer)}s`);
+      if (megaSpinBounces > 0) activeBuffs.push(`SPIN x${megaSpinBounces}`);
+      if (playerPadScale > 1) activeBuffs.push("PAD 1.5X");
+      if (aiPadScale < 1) activeBuffs.push("AI 0.8X");
+      if (barrierTimer > 0) activeBuffs.push(`WALL ${Math.ceil(barrierTimer)}s`);
+      if (magnetTimer > 0) activeBuffs.push(`MAGNET ${Math.ceil(magnetTimer)}s`);
+      if (ghostRallies > 0) activeBuffs.push(`GHOST x${ghostRallies}`);
+
+      if (activeBuffs.length > 0) {
+        ctx.textAlign = "center";
+        ctx.font = "bold 12px monospace";
+        ctx.fillStyle = "#00f5d4";
+        ctx.fillText(activeBuffs.join(" | "), cx, 24);
+      }
 
       // Center Action Banner
       if (bannerTimer > 0) {
         ctx.textAlign = "center";
-        ctx.font = "900 26px monospace";
+        ctx.font = "900 24px monospace";
         ctx.fillStyle = "#ffdd33";
         ctx.shadowColor = "#000";
         ctx.shadowBlur = 8;
-        ctx.fillText(bannerText, cx, cy - 28);
+        ctx.fillText(bannerText, cx, cy - 34);
         ctx.shadowBlur = 0;
       }
 
