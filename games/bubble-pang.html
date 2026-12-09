@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>POMPING WORLD | 泡泡兄弟</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; touch-action: none; }
+    html, body { width: 100%; height: 100%; background: #070b14; overflow: hidden; font-family: "Courier New", Courier, monospace; color: #fff; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    /* Start / Game Over Overlay */
+    #overlay {
+      position: fixed; inset: 0; background: rgba(6, 10, 18, 0.85);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 24px; z-index: 25;
+    }
+    #overlay h1 { font-size: clamp(28px, 6vw, 46px); color: #ff5e3a; text-shadow: 0 0 16px rgba(255, 94, 58, 0.7); margin-bottom: 10px; }
+    #overlay p { color: #cbd5e1; font-size: 14px; max-width: 440px; line-height: 1.6; margin-bottom: 16px; }
+    .hi-box {
+      border: 1px solid rgba(0, 243, 255, 0.4); background: rgba(0, 243, 255, 0.08);
+      padding: 8px 18px; border-radius: 8px; margin-bottom: 20px; color: #00f3ff; font-size: 14px;
+    }
+    #start-btn {
+      background: #ff5e3a; color: #fff; border: none; padding: 14px 36px;
+      font-size: 18px; font-weight: 900; letter-spacing: 2px; border-radius: 8px;
+      cursor: pointer; box-shadow: 0 0 20px rgba(255, 94, 58, 0.65);
+    }
+
+    /* Translucent Overlay Virtual Buttons for Mobile */
+    .dpad-zone {
+      position: fixed; bottom: 16px; left: 16px; z-index: 15;
+      width: 156px; height: 156px;
+    }
+    .v-btn {
+      position: absolute;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1.5px solid rgba(255, 255, 255, 0.35);
+      color: rgba(255, 255, 255, 0.85);
+      border-radius: 14px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px; font-weight: 900;
+      backdrop-filter: blur(2px);
+    }
+    .v-btn.active {
+      background: rgba(0, 243, 255, 0.38);
+      border-color: #00f3ff;
+      color: #fff;
+    }
+    #btn-up    { top: 0; left: 52px; width: 52px; height: 48px; }
+    #btn-down  { bottom: 0; left: 52px; width: 52px; height: 48px; }
+    #btn-left  { top: 52px; left: 0; width: 54px; height: 52px; }
+    #btn-right { top: 52px; right: 0; width: 54px; height: 52px; }
+
+    #btn-fire {
+      position: fixed; bottom: 24px; right: 20px; z-index: 15;
+      width: 88px; height: 88px; border-radius: 50%;
+      background: rgba(255, 94, 58, 0.25);
+      border: 2px solid rgba(255, 94, 58, 0.6);
+      color: rgba(255, 255, 255, 0.9);
+      font-size: 16px; font-weight: 900; letter-spacing: 1px;
+      display: flex; align-items: center; justify-content: center;
+      backdrop-filter: blur(2px);
+    }
+    #btn-fire.active {
+      background: rgba(255, 94, 58, 0.55);
+      transform: scale(0.95);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- Translucent Mobile Virtual Controls -->
+  <div class="dpad-zone" id="dpad">
+    <div class="v-btn" id="btn-up">▲</div>
+    <div class="v-btn" id="btn-down">▼</div>
+    <div class="v-btn" id="btn-left">◀</div>
+    <div class="v-btn" id="btn-right">▶</div>
+  </div>
+  <div id="btn-fire">FIRE</div>
+
+  <div id="overlay">
+    <h1 id="ov-title">泡泡兄弟 POMPING WORLD</h1>
+    <p id="ov-desc">使用左下角半透明方向鍵移動與爬梯，點擊右下角 FIRE 發射魚叉分裂大氣球！收集道具可獲得雙發魚叉、黏性天井鉤、時間凍結與防護罩。</p>
+    <div class="hi-box" id="ov-hi">HIGH SCORE: 0</div>
+    <button id="start-btn" onclick="startGame()">START GAME</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const overlay = document.getElementById("overlay");
+
+    // Logical Game Field (800 x 500)
+    const GW = 800, GH = 500;
+    const FLOOR_Y = 456;
+    const CEIL_Y = 42;
+    const WALL_L = 20, WALL_R = 780;
+
+    let scale = 1, offX = 0, offY = 0;
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      scale = Math.min(canvas.width / GW, canvas.height / GH);
+      offX = (canvas.width - GW * scale) / 2;
+      offY = (canvas.height - GH * scale) / 2;
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    // 8-bit Web Audio Synthesizer
+    let audioCtx = null;
+    function beep(freq, type = "square", dur = 0.09, vol = 0.13, endFreq = null) {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = type;
+        o.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        if (endFreq) o.frequency.exponentialRampToValueAtTime(endFreq, audioCtx.currentTime + dur);
+        g.gain.setValueAtTime(vol, audioCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+        o.connect(g);
+        g.connect(audioCtx.destination);
+        o.start();
+        o.stop(audioCtx.currentTime + dur);
+      } catch (e) {}
+    }
+
+    // 4 Balloon Size Tiers
+    const BALLOON_TIERS = [
+      { r: 44, bounceVy: -540, color: "#ff3b5c", rim: "#ff9aa9", score: 100 }, // 0: Huge Red
+      { r: 30, bounceVy: -470, color: "#ff9f1c", rim: "#ffd699", score: 200 }, // 1: Large Orange
+      { r: 19, bounceVy: -400, color: "#2ec4b6", rim: "#a8f0e8", score: 400 }, // 2: Medium Teal
+      { r: 11, bounceVy: -330, color: "#4ea8de", rim: "#bde0fe", score: 800 }  // 3: Small Blue
+    ];
+
+    // 6 Progressive Stages with Platforms & Ladders
+    const STAGES = [
+      {
+        bgTop: "#0f172a", bgBot: "#1e293b",
+        platforms: [],
+        ladders: [],
+        balloons: [{ x: 260, y: 150, vx: 115, tier: 0 }]
+      },
+      {
+        bgTop: "#131c31", bgBot: "#24344d",
+        platforms: [{ x: 280, y: 310, w: 240, h: 14 }],
+        ladders: [{ x: 382, y: 310, w: 36, h: FLOOR_Y - 310 }],
+        balloons: [
+          { x: 200, y: 140, vx: 120, tier: 0 },
+          { x: 600, y: 140, vx: -120, tier: 1 }
+        ]
+      },
+      {
+        bgTop: "#1a1429", bgBot: "#2d2147",
+        platforms: [
+          { x: 110, y: 290, w: 200, h: 14 },
+          { x: 490, y: 290, w: 200, h: 14 }
+        ],
+        ladders: [
+          { x: 190, y: 290, w: 36, h: FLOOR_Y - 290 },
+          { x: 574, y: 290, w: 36, h: FLOOR_Y - 290 }
+        ],
+        balloons: [
+          { x: 400, y: 120, vx: 130, tier: 0 },
+          { x: 400, y: 120, vx: -130, tier: 0 }
+        ]
+      },
+      {
+        bgTop: "#0f2426", bgBot: "#1b3d40",
+        platforms: [{ x: 220, y: 250, w: 360, h: 14 }],
+        ladders: [
+          { x: 240, y: 250, w: 36, h: FLOOR_Y - 250 },
+          { x: 524, y: 250, w: 36, h: FLOOR_Y - 250 }
+        ],
+        balloons: [
+          { x: 180, y: 130, vx: 135, tier: 0 },
+          { x: 400, y: 110, vx: -125, tier: 1 },
+          { x: 620, y: 130, vx: -135, tier: 1 }
+        ]
+      },
+      {
+        bgTop: "#261414", bgBot: "#3f1f1f",
+        platforms: [
+          { x: 90, y: 320, w: 180, h: 14 },
+          { x: 310, y: 220, w: 180, h: 14 },
+          { x: 530, y: 320, w: 180, h: 14 }
+        ],
+        ladders: [
+          { x: 162, y: 320, w: 36, h: FLOOR_Y - 320 },
+          { x: 382, y: 220, w: 36, h: FLOOR_Y - 220 },
+          { x: 602, y: 320, w: 36, h: FLOOR_Y - 320 }
+        ],
+        balloons: [
+          { x: 220, y: 120, vx: 140, tier: 0 },
+          { x: 580, y: 120, vx: -140, tier: 0 }
+        ]
+      },
+      {
+        bgTop: "#111827", bgBot: "#312e81",
+        platforms: [{ x: 180, y: 280, w: 440, h: 14 }],
+        ladders: [{ x: 382, y: 280, w: 36, h: FLOOR_Y - 280 }],
+        balloons: [
+          { x: 160, y: 110, vx: 145, tier: 0 },
+          { x: 400, y: 95, vx: 120, tier: 0 },
+          { x: 640, y: 110, vx: -145, tier: 0 }
+        ]
+      }
+    ];
+
+    let running = false;
+    let stageIdx = 0;
+    let score = 0;
+    let hiScore = parseInt(localStorage.getItem("pomping_hi") || "0", 10);
+    document.getElementById("ov-hi").textContent = `HIGH SCORE: ${hiScore}`;
+
+    let lives = 3;
+    let timeLeft = 100;
+    let combo = 0;
+
+    let player = { x: 400, y: FLOOR_Y, w: 28, h: 42, vx: 0, dir: 1, climbing: false, shield: false, invuln: 0 };
+    let weaponType = "NORMAL"; // NORMAL, DOUBLE, STICKY
+    let freezeTimer = 0;
+    let harpoons = [];
+    let balloons = [];
+    let items = [];
+    let particles = [];
+    let popups = [];
+
+    // Multi-touch & Keyboard Input State
+    const input = { left: false, right: false, up: false, down: false };
+    let firePressed = false;
+
+    window.addEventListener("keydown", (e) => {
+      const k = e.key.toLowerCase();
+      if (k === "arrowleft" || k === "a") input.left = true;
+      if (k === "arrowright" || k === "d") input.right = true;
+      if (k === "arrowup" || k === "w") input.up = true;
+      if (k === "arrowdown" || k === "s") input.down = true;
+      if ((k === " " || k === "z") && !firePressed) {
+        firePressed = true;
+        shootHarpoon();
+      }
+    });
+    window.addEventListener("keyup", (e) => {
+      const k = e.key.toLowerCase();
+      if (k === "arrowleft" || k === "a") input.left = false;
+      if (k === "arrowright" || k === "d") input.right = false;
+      if (k === "arrowup" || k === "w") input.up = false;
+      if (k === "arrowdown" || k === "s") input.down = false;
+      if (k === " " || k === "z") firePressed = false;
+    });
+
+    // Multi-touch D-Pad supporting finger slide across directions
+    const dpad = document.getElementById("dpad");
+    const btnUp = document.getElementById("btn-up");
+    const btnDown = document.getElementById("btn-down");
+    const btnLeft = document.getElementById("btn-left");
+    const btnRight = document.getElementById("btn-right");
+    const btnFire = document.getElementById("btn-fire");
+
+    function updateDpadTouches(touches) {
+      input.left = input.right = input.up = input.down = false;
+      const rect = dpad.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+
+      for (let i = 0; i < touches.length; i++) {
+        const t = touches[i];
+        if (t.clientX >= rect.left - 24 && t.clientX <= rect.right + 24 &&
+            t.clientY >= rect.top - 24 && t.clientY <= rect.bottom + 24) {
+          const dx = t.clientX - cx;
+          const dy = t.clientY - cy;
+          if (Math.abs(dx) > 14) {
+            if (dx < 0) input.left = true;
+            else input.right = true;
+          }
+          if (Math.abs(dy) > 14) {
+            if (dy < 0) input.up = true;
+            else input.down = true;
+          }
+        }
+      }
+      btnLeft.classList.toggle("active", input.left);
+      btnRight.classList.toggle("active", input.right);
+      btnUp.classList.toggle("active", input.up);
+      btnDown.classList.toggle("active", input.down);
+    }
+
+    dpad.addEventListener("touchstart", (e) => { e.preventDefault(); updateDpadTouches(e.touches); }, { passive: false });
+    dpad.addEventListener("touchmove", (e) => { e.preventDefault(); updateDpadTouches(e.touches); }, { passive: false });
+    dpad.addEventListener("touchend", (e) => { e.preventDefault(); updateDpadTouches(e.touches); }, { passive: false });
+    dpad.addEventListener("touchcancel", (e) => { e.preventDefault(); updateDpadTouches(e.touches); }, { passive: false });
+
+    btnFire.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      btnFire.classList.add("active");
+      shootHarpoon();
+    }, { passive: false });
+    btnFire.addEventListener("touchend", (e) => {
+      e.preventDefault();
+      btnFire.classList.remove("active");
+    }, { passive: false });
+
+    function loadStage(idx) {
+      const st = STAGES[idx % STAGES.length];
+      player.x = 400;
+      player.y = FLOOR_Y;
+      player.climbing = false;
+      player.invuln = 1.5;
+      harpoons = [];
+      items = [];
+      freezeTimer = 0;
+      timeLeft = 100;
+      balloons = st.balloons.map((b) => ({
+        x: b.x,
+        y: b.y,
+        vx: b.vx,
+        vy: 0,
+        tier: b.tier
+      }));
+    }
+
+    function startGame() {
+      stageIdx = 0;
+      score = 0;
+      lives = 3;
+      combo = 0;
+      weaponType = "NORMAL";
+      player.shield = false;
+      overlay.style.display = "none";
+      running = true;
+      loadStage(0);
+      beep(440, "square", 0.14, 0.14, 660);
+    }
+
+    function shootHarpoon() {
+      if (!running) return;
+      const maxShots = weaponType === "DOUBLE" ? 2 : 1;
+      if (harpoons.length >= maxShots) return;
+      harpoons.push({
+        x: player.x,
+        yStart: player.y,
+        yTip: player.y - player.h,
+        stickyTimer: 0
+      });
+      beep(620, "square", 0.08, 0.12, 980);
+    }
+
+    function spawnPopup(x, y, text, color = "#ffd166") {
+      popups.push({ x, y, text, color, life: 0.9 });
+    }
+
+    function maybeDropItem(x, y) {
+      if (Math.random() > 0.28) return;
+      const pool = ["DOUBLE", "STICKY", "FREEZE", "SHIELD", "CHERRY"];
+      const kind = pool[Math.floor(Math.random() * pool.length)];
+      items.push({ x, y, vy: 120, kind, life: 7.0 });
+    }
+
+    function burstParticles(x, y, color) {
+      for (let i = 0; i < 14; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = 60 + Math.random() * 210;
+        particles.push({
+          x, y,
+          vx: Math.cos(a) * s,
+          vy: Math.sin(a) * s,
+          color,
+          life: 0.45
+        });
+      }
+    }
+
+    function update(dt) {
+      if (!running) return;
+
+      timeLeft -= dt;
+      if (timeLeft <= 0) {
+        loseLife();
+        return;
+      }
+
+      if (player.invuln > 0) player.invuln -= dt;
+      if (freezeTimer > 0) freezeTimer -= dt;
+
+      const st = STAGES[stageIdx % STAGES.length];
+
+      // Check ladder overlap
+      let onLadder = null;
+      for (const lad of st.ladders) {
+        if (Math.abs(player.x - (lad.x + lad.w / 2)) < lad.w * 0.65 &&
+            player.y >= lad.y - 4 && player.y <= lad.y + lad.h + 4) {
+          onLadder = lad;
+          break;
+        }
+      }
+
+      const spd = 240;
+      if (onLadder && (input.up || input.down)) {
+        player.climbing = true;
+        player.x += ((onLadder.x + onLadder.w / 2) - player.x) * Math.min(1, dt * 15);
+        if (input.up) player.y -= 160 * dt;
+        if (input.down) player.y += 160 * dt;
+        player.y = Math.max(onLadder.y, Math.min(FLOOR_Y, player.y));
+      } else {
+        if (!onLadder) player.climbing = false;
+        if (input.left) {
+          player.x -= spd * dt;
+          player.dir = -1;
+        }
+        if (input.right) {
+          player.x += spd * dt;
+          player.dir = 1;
+        }
+        player.x = Math.max(WALL_L + player.w / 2, Math.min(WALL_R - player.w / 2, player.x));
+
+        // Snap to platform or floor if not climbing
+        if (!player.climbing) {
+          let supportedY = FLOOR_Y;
+          for (const plat of st.platforms) {
+            if (player.x >= plat.x && player.x <= plat.x + plat.w && Math.abs(player.y - plat.y) < 10) {
+              supportedY = plat.y;
+              break;
+            }
+          }
+          if (player.y < supportedY) {
+            player.y = Math.min(supportedY, player.y + 380 * dt);
+          }
+        }
+      }
+
+      // Update Harpoons
+      for (let i = harpoons.length - 1; i >= 0; i--) {
+        const h = harpoons[i];
+        if (h.stickyTimer > 0) {
+          h.stickyTimer -= dt;
+          if (h.stickyTimer <= 0) harpoons.splice(i, 1);
+          continue;
+        }
+        h.yTip -= 560 * dt;
+
+        // Check platform ceiling block
+        let hitCeil = false;
+        for (const plat of st.platforms) {
+          if (h.x >= plat.x && h.x <= plat.x + plat.w && h.yTip <= plat.y + plat.h && h.yStart > plat.y + plat.h) {
+            h.yTip = plat.y + plat.h;
+            hitCeil = true;
+            break;
+          }
+        }
+        if (h.yTip <= CEIL_Y) {
+          h.yTip = CEIL_Y;
+          hitCeil = true;
+        }
+        if (hitCeil) {
+          if (weaponType === "STICKY") {
+            h.stickyTimer = 2.4;
+          } else {
+            harpoons.splice(i, 1);
+          }
+        }
+      }
+
+      // Update Balloons & Split Collisions
+      const grav = 560;
+      for (let bi = balloons.length - 1; bi >= 0; bi--) {
+        const b = balloons[bi];
+        const spec = BALLOON_TIERS[b.tier];
+
+        if (freezeTimer <= 0) {
+          b.vy += grav * dt;
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+
+          // Wall bounce
+          if (b.x - spec.r < WALL_L) {
+            b.x = WALL_L + spec.r;
+            b.vx = Math.abs(b.vx);
+          } else if (b.x + spec.r > WALL_R) {
+            b.x = WALL_R - spec.r;
+            b.vx = -Math.abs(b.vx);
+          }
+
+          // Ceiling bounce
+          if (b.y - spec.r < CEIL_Y) {
+            b.y = CEIL_Y + spec.r;
+            b.vy = Math.abs(b.vy) * 0.7;
+          }
+
+          // Floor bounce (fixed height per tier!)
+          if (b.y + spec.r > FLOOR_Y) {
+            b.y = FLOOR_Y - spec.r;
+            b.vy = spec.bounceVy;
+          }
+
+          // Platform bounce
+          for (const plat of st.platforms) {
+            if (b.x + spec.r > plat.x && b.x - spec.r < plat.x + plat.w) {
+              if (b.vy > 0 && b.y + spec.r >= plat.y && b.y - spec.r < plat.y) {
+                b.y = plat.y - spec.r;
+                b.vy = spec.bounceVy * 0.88;
+              } else if (b.vy < 0 && b.y - spec.r <= plat.y + plat.h && b.y + spec.r > plat.y + plat.h) {
+                b.y = plat.y + plat.h + spec.r;
+                b.vy = Math.abs(b.vy);
+              }
+            }
+          }
+        }
+
+        // Check Harpoon Hit
+        let popped = false;
+        for (let hi = harpoons.length - 1; hi >= 0; hi--) {
+          const h = harpoons[hi];
+          if (Math.abs(b.x - h.x) <= spec.r + 5 && b.y + spec.r >= h.yTip && b.y - spec.r <= h.yStart) {
+            harpoons.splice(hi, 1);
+            popped = true;
+            break;
+          }
+        }
+
+        if (popped) {
+          balloons.splice(bi, 1);
+          combo++;
+          const pts = spec.score * Math.min(5, combo);
+          score += pts;
+          if (score > hiScore) {
+            hiScore = score;
+            localStorage.setItem("pomping_hi", String(hiScore));
+          }
+          burstParticles(b.x, b.y, spec.color);
+          spawnPopup(b.x, b.y, `+${pts}`, spec.rim);
+          beep(320 + b.tier * 130, "triangle", 0.12, 0.16, 140);
+          maybeDropItem(b.x, b.y);
+
+          // Split into 2 smaller balloons
+          if (b.tier < BALLOON_TIERS.length - 1) {
+            const nextTier = b.tier + 1;
+            const splitVx = Math.max(115, Math.abs(b.vx) * 1.06);
+            balloons.push({ x: b.x - 8, y: b.y, vx: -splitVx, vy: -260, tier: nextTier });
+            balloons.push({ x: b.x + 8, y: b.y, vx: splitVx, vy: -260, tier: nextTier });
+          }
+          continue;
+        }
+
+        // Check Player Collision
+        if (player.invuln <= 0) {
+          const px = player.x;
+          const py = player.y - player.h * 0.5;
+          const dist = Math.hypot(b.x - px, b.y - py);
+          if (dist < spec.r + 12) {
+            if (player.shield) {
+              player.shield = false;
+              player.invuln = 1.6;
+              spawnPopup(player.x, player.y - 45, "SHIELD BLOCK!", "#00f3ff");
+              beep(260, "sawtooth", 0.18, 0.15, 520);
+            } else {
+              loseLife();
+              return;
+            }
+          }
+        }
+      }
+
+      // Stage Clear Check
+      if (balloons.length === 0) {
+        const timeBonus = Math.ceil(timeLeft) * 20;
+        score += timeBonus;
+        if (score > hiScore) {
+          hiScore = score;
+          localStorage.setItem("pomping_hi", String(hiScore));
+        }
+        stageIdx++;
+        beep(523, "square", 0.12, 0.15, 784);
+        loadStage(stageIdx);
+        spawnPopup(400, 220, `STAGE CLEAR! +${timeBonus}`, "#39ff14");
+      }
+
+      // Update Falling Powerup Items
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        if (it.y < FLOOR_Y - 12) {
+          it.y = Math.min(FLOOR_Y - 12, it.y + it.vy * dt);
+        } else {
+          it.life -= dt;
+          if (it.life <= 0) { items.splice(i, 1); continue; }
+        }
+        if (Math.abs(it.x - player.x) < 24 && Math.abs(it.y - (player.y - 20)) < 26) {
+          applyItem(it.kind);
+          items.splice(i, 1);
+        }
+      }
+
+      // Particles & Popups
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+      for (let i = popups.length - 1; i >= 0; i--) {
+        popups[i].y -= 35 * dt;
+        popups[i].life -= dt;
+        if (popups[i].life <= 0) popups.splice(i, 1);
+      }
+    }
+
+    function applyItem(kind) {
+      beep(740, "sine", 0.14, 0.16, 1100);
+      if (kind === "DOUBLE") {
+        weaponType = "DOUBLE";
+        spawnPopup(player.x, player.y - 48, "DOUBLE HARPOON!", "#00f3ff");
+      } else if (kind === "STICKY") {
+        weaponType = "STICKY";
+        spawnPopup(player.x, player.y - 48, "STICKY WIRE!", "#39ff14");
+      } else if (kind === "FREEZE") {
+        freezeTimer = 4.2;
+        spawnPopup(player.x, player.y - 48, "TIME FREEZE!", "#a5f3fc");
+      } else if (kind === "SHIELD") {
+        player.shield = true;
+        spawnPopup(player.x, player.y - 48, "POWER SHIELD!", "#fbbf24");
+      } else {
+        score += 1000;
+        spawnPopup(player.x, player.y - 48, "BONUS +1000!", "#ff6b6b");
+      }
+    }
+
+    function loseLife() {
+      lives--;
+      combo = 0;
+      weaponType = "NORMAL";
+      beep(190, "sawtooth", 0.35, 0.18, 70);
+      if (lives <= 0) {
+        running = false;
+        document.getElementById("ov-title").textContent = "GAME OVER";
+        document.getElementById("ov-desc").textContent = `挑戰至第 ${stageIdx + 1} 關，最終得分 ${score} 分！`;
+        document.getElementById("ov-hi").textContent = `HIGH SCORE: ${hiScore}`;
+        document.getElementById("start-btn").textContent = "PLAY AGAIN";
+        overlay.style.display = "flex";
+      } else {
+        loadStage(stageIdx);
+      }
+    }
+
+    function draw() {
+      ctx.fillStyle = "#070b14";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.save();
+      ctx.translate(offX, offY);
+      ctx.scale(scale, scale);
+
+      const st = STAGES[stageIdx % STAGES.length];
+
+      // Arena Background
+      const bg = ctx.createLinearGradient(0, CEIL_Y, 0, FLOOR_Y);
+      bg.addColorStop(0, st.bgTop);
+      bg.addColorStop(1, st.bgBot);
+      ctx.fillStyle = bg;
+      ctx.fillRect(WALL_L, CEIL_Y, WALL_R - WALL_L, FLOOR_Y - CEIL_Y);
+
+      // Arena Border & Spikes on Ceiling
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(WALL_L, CEIL_Y, WALL_R - WALL_L, FLOOR_Y - CEIL_Y);
+      ctx.fillStyle = "#94a3b8";
+      for (let sx = WALL_L; sx < WALL_R; sx += 16) {
+        ctx.beginPath();
+        ctx.moveTo(sx, CEIL_Y);
+        ctx.lineTo(sx + 8, CEIL_Y + 9);
+        ctx.lineTo(sx + 16, CEIL_Y);
+        ctx.fill();
+      }
+
+      // Ladders
+      st.ladders.forEach((l) => {
+        ctx.strokeStyle = "#fbbf24";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(l.x, l.y, l.w, l.h);
+        for (let ry = l.y + 14; ry < l.y + l.h; ry += 16) {
+          ctx.beginPath();
+          ctx.moveTo(l.x, ry);
+          ctx.lineTo(l.x + l.w, ry);
+          ctx.stroke();
+        }
+      });
+
+      // Platforms
+      st.platforms.forEach((p) => {
+        ctx.fillStyle = "#d97706";
+        ctx.fillRect(p.x, p.y, p.w, p.h);
+        ctx.strokeStyle = "#fef08a";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(p.x, p.y, p.w, p.h);
+      });
+
+      // Harpoons
+      harpoons.forEach((h) => {
+        ctx.strokeStyle = h.stickyTimer > 0 ? "#39ff14" : "#00f3ff";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let y = h.yStart; y >= h.yTip; y -= 8) {
+          const wave = Math.sin(y * 0.35) * 3.5;
+          if (y === h.yStart) ctx.moveTo(h.x + wave, y);
+          else ctx.lineTo(h.x + wave, y);
+        }
+        ctx.stroke();
+        // Harpoon tip
+        ctx.fillStyle = "#fff";
+        ctx.beginPath();
+        ctx.moveTo(h.x, h.yTip - 6);
+        ctx.lineTo(h.x - 6, h.yTip + 6);
+        ctx.lineTo(h.x + 6, h.yTip + 6);
+        ctx.closePath();
+        ctx.fill();
+      });
+
+      // Player Character
+      if (!(player.invuln > 0 && Math.floor(player.invuln * 14) % 2 === 0)) {
+        const px = player.x, py = player.y;
+        // Body
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(px - 10, py - 28, 20, 20);
+        // Head & Cap
+        ctx.fillStyle = "#fde68a";
+        ctx.beginPath();
+        ctx.arc(px, py - 35, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#2563eb";
+        ctx.fillRect(px - 10, py - 43, 20, 6);
+        // Legs
+        ctx.fillStyle = "#1e3a8a";
+        ctx.fillRect(px - 9, py - 8, 7, 8);
+        ctx.fillRect(px + 2, py - 8, 7, 8);
+
+        if (player.shield) {
+          ctx.strokeStyle = "#00f3ff";
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(px, py - 22, 26, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      // Balloons
+      balloons.forEach((b) => {
+        const spec = BALLOON_TIERS[b.tier];
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, spec.r, 0, Math.PI * 2);
+        ctx.fillStyle = freezeTimer > 0 ? "#7dd3fc" : spec.color;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = spec.rim;
+        ctx.stroke();
+
+        // Glossy highlight
+        ctx.beginPath();
+        ctx.arc(b.x - spec.r * 0.32, b.y - spec.r * 0.32, spec.r * 0.24, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255,255,255,0.55)";
+        ctx.fill();
+      });
+
+      // Falling Items
+      const ITEM_LABELS = { DOUBLE: "W", STICKY: "S", FREEZE: "T", SHIELD: "P", CHERRY: "★" };
+      items.forEach((it) => {
+        ctx.fillStyle = "#1e293b";
+        ctx.strokeStyle = "#fbbf24";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(it.x, it.y, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 14px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(ITEM_LABELS[it.kind] || "?", it.x, it.y + 5);
+      });
+
+      // Particles & Score Popups
+      particles.forEach((p) => {
+        ctx.globalAlpha = Math.max(0, p.life * 2);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x - 3, p.y - 3, 6, 6);
+        ctx.globalAlpha = 1;
+      });
+      popups.forEach((pop) => {
+        ctx.fillStyle = pop.color;
+        ctx.font = "bold 14px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(pop.text, pop.x, pop.y);
+      });
+
+      // Top HUD Bar
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 16px monospace";
+      ctx.textAlign = "left";
+      ctx.fillText(`STAGE ${stageIdx + 1}  LIVES:${"♥".repeat(Math.max(0, lives))}`, 24, 26);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = timeLeft < 15 ? "#ff4d4d" : "#fbbf24";
+      ctx.fillText(`TIME ${Math.ceil(timeLeft)}`, 400, 26);
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#00f3ff";
+      ctx.fillText(`SCORE ${score}`, 670, 26);
+
+      ctx.restore();
+    }
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

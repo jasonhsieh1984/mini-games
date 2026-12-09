@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>CURVEBALL 3D ARCADE</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; touch-action: none; }
+    html, body { width: 100%; height: 100%; background: #000; overflow: hidden; font-family: "Courier New", Courier, monospace; color: #39ff14; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    /* Overlay Start / End Screen */
+    #overlay {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.82);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 24px; z-index: 20;
+    }
+    #overlay h1 { font-size: clamp(28px, 6vw, 48px); letter-spacing: 3px; text-shadow: 0 0 14px #39ff14; margin-bottom: 10px; }
+    #overlay p { color: #cbd5e1; font-size: 14px; max-width: 440px; line-height: 1.6; margin-bottom: 18px; }
+    .stats-box {
+      border: 1px solid rgba(57, 255, 20, 0.4); background: rgba(57, 255, 20, 0.08);
+      padding: 10px 20px; border-radius: 8px; margin-bottom: 20px; font-size: 14px; color: #fff;
+    }
+    #start-btn {
+      background: #39ff14; color: #000; border: none; padding: 14px 36px;
+      font-size: 18px; font-weight: 900; letter-spacing: 2px; border-radius: 8px;
+      cursor: pointer; box-shadow: 0 0 18px rgba(57, 255, 20, 0.6);
+    }
+
+    /* Translucent Mobile Controls */
+    .touch-pad {
+      position: fixed; bottom: 18px; left: 18px; z-index: 10;
+      width: 132px; height: 132px; border-radius: 50%;
+      background: rgba(57, 255, 20, 0.12); border: 1.5px solid rgba(57, 255, 20, 0.32);
+      display: flex; align-items: center; justify-content: center;
+      pointer-events: auto;
+    }
+    .touch-knob {
+      width: 46px; height: 46px; border-radius: 50%;
+      background: rgba(57, 255, 20, 0.28); border: 1.5px solid rgba(57, 255, 20, 0.6);
+      pointer-events: none;
+    }
+    #smash-btn {
+      position: fixed; bottom: 26px; right: 20px; z-index: 10;
+      width: 84px; height: 84px; border-radius: 50%;
+      background: rgba(255, 170, 0, 0.18); border: 1.5px solid rgba(255, 170, 0, 0.45);
+      color: rgba(255, 210, 100, 0.85); font-weight: 900; font-size: 13px; letter-spacing: 1px;
+      display: flex; align-items: center; justify-content: center; text-align: center;
+    }
+    #smash-btn:active { background: rgba(255, 170, 0, 0.42); }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <!-- Translucent Mobile Controls -->
+  <div class="touch-pad" id="joy-pad"><div class="touch-knob" id="joy-knob"></div></div>
+  <div id="smash-btn">SPIN<br/>甩拍</div>
+
+  <div id="overlay">
+    <h1 id="ov-title">CURVEBALL 3D</h1>
+    <p id="ov-desc">滑動畫面或左下虛擬搖桿移動拍面。觸球瞬間甩拍可拉出旋球弧線，中央發光甜區迎擊可觸發 SMASH 扣殺！</p>
+    <div class="stats-box" id="ov-best">BEST SCORE: 0 | MAX LEVEL: 1</div>
+    <button id="start-btn" onclick="startGame()">START GAME</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d");
+    const overlay = document.getElementById("overlay");
+    const ovTitle = document.getElementById("ov-title");
+    const ovDesc = document.getElementById("ov-desc");
+    const ovBest = document.getElementById("ov-best");
+
+    let W = 0, H = 0, cx = 0, cy = 0, scaleBase = 1;
+    function resize() {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+      cx = W / 2;
+      cy = H / 2 + 12;
+      scaleBase = Math.min(W * 0.44, H * 0.36);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    // Audio Synthesizer
+    let audioCtx = null;
+    function playTone(freq, type = "sine", dur = 0.12, vol = 0.16, slide = 0) {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), audioCtx.currentTime + dur);
+        gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + dur);
+      } catch (e) {}
+    }
+
+    function playGlassBreak() {
+      for (let i = 0; i < 6; i++) {
+        setTimeout(() => playTone(900 + Math.random() * 2200, "triangle", 0.08, 0.12, -500), i * 18);
+      }
+    }
+
+    // Level Color Themes (20% dimmed wall luminance)
+    const LEVEL_THEMES = [
+      { wall: "#24a80e", player: "#39ff14", ai: "#ff4d2e" },
+      { wall: "#009eb3", player: "#00f3ff", ai: "#ff5e3a" },
+      { wall: "#2b7de9", player: "#4da3ff", ai: "#ff3b6b" },
+      { wall: "#7c3aed", player: "#a855f7", ai: "#f59e0b" },
+      { wall: "#b45309", player: "#fbbf24", ai: "#ef4444" },
+      { wall: "#0d9488", player: "#2dd4bf", ai: "#fb7185" },
+      { wall: "#c026d3", player: "#f0abfc", ai: "#f97316" },
+      { wall: "#b91c1c", player: "#ff3333", ai: "#ffd700" }
+    ];
+
+    // Game Constants & State
+    const PADDLE_W = 0.44;
+    const PADDLE_H = 0.34;
+    const BALL_R = 0.068;
+
+    let running = false;
+    let pausedTimer = 0;
+    let hitStopTimer = 0;
+    let shakeTime = 0;
+
+    let level = 1;
+    let playerWins = 0;
+    let missesLeft = 3;
+    let score = 0;
+    let combo = 0;
+    let rallyHits = 0;
+    let speedLv = 1;
+
+    let bestScore = parseInt(localStorage.getItem("cb3d_best_score") || "0", 10);
+    let maxLevel = parseInt(localStorage.getItem("cb3d_max_level") || "1", 10);
+    ovBest.textContent = `BEST SCORE: ${bestScore} | MAX LEVEL: ${maxLevel}`;
+
+    // Entities in normalized 3D coords: x in [-1,1], y in [-0.78, 0.78], z in [0 (player), 1 (AI)]
+    const MAX_Y = 0.78;
+    let ball = { x: 0, y: 0, z: 0.15, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, trail: [], smash: false };
+    let player = { x: 0, y: 0, vx: 0, vy: 0, prevX: 0, prevY: 0 };
+    let ai = { x: 0, y: 0 };
+
+    let shards = [];
+    let cracks = [];
+    let ripples = [];
+    let bannerText = "";
+    let bannerTimer = 0;
+
+    function showBanner(txt, dur = 1.2) {
+      bannerText = txt;
+      bannerTimer = dur;
+    }
+
+    function project(x, y, z) {
+      const fov = 1.15;
+      const persp = fov / (fov + z * 1.65);
+      return {
+        sx: cx + x * scaleBase * persp,
+        sy: cy + y * scaleBase * persp,
+        scale: persp
+      };
+    }
+
+    function resetBall(serveToAI = true) {
+      ball.x = 0;
+      ball.y = 0;
+      ball.z = 0.12;
+      ball.spinX = 0;
+      ball.spinY = 0;
+      ball.trail = [];
+      ball.smash = false;
+      rallyHits = 0;
+      speedLv = 1;
+      const baseSpd = 0.62 + level * 0.035;
+      ball.vx = (Math.random() - 0.5) * 0.35;
+      ball.vy = (Math.random() - 0.5) * 0.28;
+      ball.vz = serveToAI ? baseSpd : -baseSpd;
+    }
+
+    function startGame() {
+      level = 1;
+      playerWins = 0;
+      missesLeft = 3;
+      score = 0;
+      combo = 0;
+      shards = [];
+      cracks = [];
+      ripples = [];
+      pausedTimer = 0;
+      overlay.style.display = "none";
+      running = true;
+      resetBall(true);
+      showBanner("LEVEL 1 - FIGHT!", 1.3);
+      playTone(520, "square", 0.15, 0.15, 220);
+    }
+
+    function spawnGlassBreak(nx, ny, nz, colorHex) {
+      const p = project(nx, ny, nz);
+      cracks.push({ x: p.sx, y: p.sy, color: colorHex, alpha: 1 });
+      for (let i = 0; i < 28; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 80 + Math.random() * 340;
+        shards.push({
+          x: p.sx, y: p.sy,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 40,
+          size: (6 + Math.random() * 14) * p.scale,
+          rot: Math.random() * Math.PI,
+          vrot: (Math.random() - 0.5) * 10,
+          color: colorHex,
+          alpha: 1
+        });
+      }
+      shakeTime = 0.28;
+      playGlassBreak();
+    }
+
+    // Input Handling (Mouse + Touch Drag + Virtual Joystick)
+    let pointerActive = false;
+    let lastPtrX = 0, lastPtrY = 0;
+
+    canvas.addEventListener("pointerdown", (e) => {
+      pointerActive = true;
+      lastPtrX = e.clientX;
+      lastPtrY = e.clientY;
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!pointerActive) return;
+      const dx = (e.clientX - lastPtrX) / (scaleBase * 0.72);
+      const dy = (e.clientY - lastPtrY) / (scaleBase * 0.72);
+      lastPtrX = e.clientX;
+      lastPtrY = e.clientY;
+      player.x = Math.max(-1 + PADDLE_W / 2, Math.min(1 - PADDLE_W / 2, player.x + dx));
+      player.y = Math.max(-MAX_Y + PADDLE_H / 2, Math.min(MAX_Y - PADDLE_H / 2, player.y + dy));
+    });
+    window.addEventListener("pointerup", () => { pointerActive = false; });
+
+    // Translucent Joypad
+    const joyPad = document.getElementById("joy-pad");
+    const joyKnob = document.getElementById("joy-knob");
+    let joyVec = { x: 0, y: 0 };
+    let joyTouchId = null;
+
+    joyPad.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      const t = e.changedTouches[0];
+      joyTouchId = t.identifier;
+      updateJoy(t);
+    }, { passive: false });
+
+    joyPad.addEventListener("touchmove", (e) => {
+      e.preventDefault();
+      for (let t of e.changedTouches) {
+        if (t.identifier === joyTouchId) updateJoy(t);
+      }
+    }, { passive: false });
+
+    function resetJoy() {
+      joyTouchId = null;
+      joyVec = { x: 0, y: 0 };
+      joyKnob.style.transform = "translate(0px, 0px)";
+    }
+    joyPad.addEventListener("touchend", resetJoy);
+    joyPad.addEventListener("touchcancel", resetJoy);
+
+    function updateJoy(t) {
+      const rect = joyPad.getBoundingClientRect();
+      const jcx = rect.left + rect.width / 2;
+      const jcy = rect.top + rect.height / 2;
+      const maxR = rect.width * 0.36;
+      let dx = t.clientX - jcx;
+      let dy = t.clientY - jcy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+      joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      joyVec.x = dx / maxR;
+      joyVec.y = dy / maxR;
+    }
+
+    // Spin button impulse
+    let spinBoostTimer = 0;
+    document.getElementById("smash-btn").addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      spinBoostTimer = 0.25;
+      playTone(680, "sine", 0.08, 0.12, 200);
+    }, { passive: false });
+
+    // Keyboard fallback
+    const keys = {};
+    window.addEventListener("keydown", (e) => { keys[e.key.toLowerCase()] = true; });
+    window.addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
+
+    function update(dt) {
+      // Update glass shards
+      for (let i = shards.length - 1; i >= 0; i--) {
+        const s = shards[i];
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.vy += 460 * dt;
+        s.rot += s.vrot * dt;
+        s.alpha -= dt * 0.52;
+        if (s.alpha <= 0) shards.splice(i, 1);
+      }
+      for (let i = cracks.length - 1; i >= 0; i--) {
+        cracks[i].alpha -= dt * 0.5;
+        if (cracks[i].alpha <= 0) cracks.splice(i, 1);
+      }
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        ripples[i].r += dt * 260;
+        ripples[i].alpha -= dt * 2.2;
+        if (ripples[i].alpha <= 0) ripples.splice(i, 1);
+      }
+
+      if (shakeTime > 0) shakeTime -= dt;
+      if (bannerTimer > 0) bannerTimer -= dt;
+      if (spinBoostTimer > 0) spinBoostTimer -= dt;
+
+      if (!running) return;
+
+      if (hitStopTimer > 0) {
+        hitStopTimer -= dt;
+        return;
+      }
+
+      // 2-second freeze after glass break
+      if (pausedTimer > 0) {
+        pausedTimer -= dt;
+        if (pausedTimer <= 0) {
+          if (missesLeft <= 0) {
+            endGame(false);
+          } else if (playerWins >= 5) {
+            if (level >= 8) {
+              endGame(true);
+            } else {
+              level++;
+              playerWins = 0;
+              missesLeft = 3;
+              if (level > maxLevel) {
+                maxLevel = level;
+                localStorage.setItem("cb3d_max_level", String(maxLevel));
+              }
+              showBanner(`LEVEL ${level} START!`, 1.4);
+              playTone(600, "square", 0.2, 0.16, 300);
+              resetBall(true);
+            }
+          } else {
+            resetBall(true);
+          }
+        }
+        return;
+      }
+
+      // Move player via joystick / keyboard
+      let moveX = joyVec.x;
+      let moveY = joyVec.y;
+      if (keys["arrowleft"] || keys["a"]) moveX -= 1;
+      if (keys["arrowright"] || keys["d"]) moveX += 1;
+      if (keys["arrowup"] || keys["w"]) moveY -= 1;
+      if (keys["arrowdown"] || keys["s"]) moveY += 1;
+
+      const padSpd = 1.65;
+      player.x = Math.max(-1 + PADDLE_W / 2, Math.min(1 - PADDLE_W / 2, player.x + moveX * padSpd * dt));
+      player.y = Math.max(-MAX_Y + PADDLE_H / 2, Math.min(MAX_Y - PADDLE_H / 2, player.y + moveY * padSpd * dt));
+
+      player.vx = (player.x - player.prevX) / Math.max(dt, 0.001);
+      player.vy = (player.y - player.prevY) / Math.max(dt, 0.001);
+      player.prevX = player.x;
+      player.prevY = player.y;
+
+      // AI tracking (8 distinct difficulty tiers)
+      const aiTrackSpd = 0.72 + level * 0.22;
+      const aiErr = Math.max(0.01, 0.16 - level * 0.018);
+      const targetX = ball.vz > 0 ? ball.x + Math.sin(performance.now() * 0.004) * aiErr : 0;
+      const targetY = ball.vz > 0 ? ball.y + Math.cos(performance.now() * 0.003) * aiErr : 0;
+      ai.x += Math.sign(targetX - ai.x) * Math.min(Math.abs(targetX - ai.x), aiTrackSpd * dt);
+      ai.y += Math.sign(targetY - ai.y) * Math.min(Math.abs(targetY - ai.y), aiTrackSpd * dt);
+      ai.x = Math.max(-1 + PADDLE_W / 2, Math.min(1 - PADDLE_W / 2, ai.x));
+      ai.y = Math.max(-MAX_Y + PADDLE_H / 2, Math.min(MAX_Y - PADDLE_H / 2, ai.y));
+
+      // Magnus Spin Curve Physics
+      ball.vx += ball.spinX * dt * 1.45;
+      ball.vy += ball.spinY * dt * 1.45;
+
+      const prevZ = ball.z;
+      ball.x += ball.vx * dt;
+      ball.y += ball.vy * dt;
+      ball.z += ball.vz * dt;
+
+      // Record trail
+      ball.trail.push({ x: ball.x, y: ball.y, z: ball.z, smash: ball.smash });
+      if (ball.trail.length > 16) ball.trail.shift();
+
+      // Wall bounces (Do NOT increment rallyHits)
+      if (ball.x - BALL_R < -1) {
+        ball.x = -1 + BALL_R;
+        ball.vx = Math.abs(ball.vx);
+        playTone(240, "triangle", 0.05, 0.09);
+      } else if (ball.x + BALL_R > 1) {
+        ball.x = 1 - BALL_R;
+        ball.vx = -Math.abs(ball.vx);
+        playTone(240, "triangle", 0.05, 0.09);
+      }
+
+      if (ball.y - BALL_R < -MAX_Y) {
+        ball.y = -MAX_Y + BALL_R;
+        ball.vy = Math.abs(ball.vy);
+        playTone(240, "triangle", 0.05, 0.09);
+      } else if (ball.y + BALL_R > MAX_Y) {
+        ball.y = MAX_Y - BALL_R;
+        ball.vy = -Math.abs(ball.vy);
+        playTone(240, "triangle", 0.05, 0.09);
+      }
+
+      const theme = LEVEL_THEMES[(level - 1) % LEVEL_THEMES.length];
+
+      // Player Plane Crossing (Z <= 0)
+      if (ball.vz < 0 && prevZ >= 0 && ball.z <= 0) {
+        const t = prevZ / Math.max(prevZ - ball.z, 0.0001);
+        const hitX = ball.x - ball.vx * dt * (1 - t);
+        const hitY = ball.y - ball.vy * dt * (1 - t);
+        const tolX = PADDLE_W / 2 + BALL_R * 0.92;
+        const tolY = PADDLE_H / 2 + BALL_R * 0.92;
+
+        if (Math.abs(hitX - player.x) <= tolX && Math.abs(hitY - player.y) <= tolY) {
+          // Successful player hit!
+          ball.z = 0.005;
+          rallyHits++;
+          speedLv = Math.min(20, 1 + Math.floor(rallyHits / 4));
+
+          const baseVz = (0.68 + level * 0.04) * (1 + (speedLv - 1) * 0.055);
+          const offX = (hitX - player.x) / (PADDLE_W / 2);
+          const offY = (hitY - player.y) / (PADDLE_H / 2);
+
+          // Spin calculation from paddle velocity + optional SPIN button boost
+          const boost = spinBoostTimer > 0 ? 1.65 : 1.0;
+          ball.spinX = Math.max(-1.6, Math.min(1.6, player.vx * 0.42 * boost + (spinBoostTimer > 0 ? offX * 0.9 : 0)));
+          ball.spinY = Math.max(-1.4, Math.min(1.4, player.vy * 0.42 * boost + (spinBoostTimer > 0 ? offY * 0.8 : 0)));
+
+          ball.vx = offX * 0.72 + player.vx * 0.18;
+          ball.vy = offY * 0.62 + player.vy * 0.18;
+
+          // Sweet spot SMASH check
+          const isSweet = Math.abs(offX) < 0.34 && Math.abs(offY) < 0.34;
+          const spinMag = Math.hypot(ball.spinX, ball.spinY);
+
+          if (isSweet && (spinMag > 0.35 || spinBoostTimer > 0)) {
+            ball.smash = true;
+            ball.vz = baseVz * 1.24;
+            hitStopTimer = 0.04;
+            shakeTime = 0.12;
+            score += 150 * level;
+            showBanner("SMASH CURVE!!", 0.75);
+          } else {
+            ball.smash = false;
+            ball.vz = baseVz;
+            score += 50 * level;
+            if (spinMag > 0.55) {
+              hitStopTimer = 0.025;
+              showBanner("SUPER CURVE!", 0.65);
+            }
+          }
+
+          const p = project(hitX, hitY, 0);
+          ripples.push({ x: p.sx, y: p.sy, r: 16, alpha: 0.9, color: theme.player });
+          playTone(340 + rallyHits * 22, "square", 0.11, 0.16, 120);
+        } else {
+          // Player Missed -> Green Glass Shatter + 2s Pause
+          missesLeft--;
+          combo = 0;
+          pausedTimer = 2.0;
+          spawnGlassBreak(hitX, hitY, 0, theme.player);
+          showBanner(missesLeft > 0 ? `MISS! (${missesLeft} LEFT)` : "SHATTERED!", 1.9);
+        }
+      }
+
+      // AI Plane Crossing (Z >= 1)
+      if (ball.vz > 0 && prevZ <= 1 && ball.z >= 1) {
+        const tolX = PADDLE_W / 2 + BALL_R * 0.85;
+        const tolY = PADDLE_H / 2 + BALL_R * 0.85;
+
+        if (Math.abs(ball.x - ai.x) <= tolX && Math.abs(ball.y - ai.y) <= tolY) {
+          // AI Hits back
+          ball.z = 0.995;
+          rallyHits++;
+          speedLv = Math.min(20, 1 + Math.floor(rallyHits / 4));
+
+          const baseVz = (0.68 + level * 0.04) * (1 + (speedLv - 1) * 0.055);
+          ball.vz = -baseVz;
+          ball.smash = false;
+
+          const aiSpinPower = 0.25 + level * 0.11;
+          ball.spinX = (Math.random() - 0.5) * 2 * aiSpinPower;
+          ball.spinY = (Math.random() - 0.5) * 1.6 * aiSpinPower;
+          ball.vx = ((ball.x - ai.x) / (PADDLE_W / 2)) * 0.65 - ball.spinX * 0.35;
+          ball.vy = ((ball.y - ai.y) / (PADDLE_H / 2)) * 0.55 - ball.spinY * 0.35;
+
+          const p = project(ball.x, ball.y, 1);
+          ripples.push({ x: p.sx, y: p.sy, r: 10, alpha: 0.85, color: theme.ai });
+          playTone(280 + rallyHits * 20, "sawtooth", 0.1, 0.13, -60);
+        } else {
+          // Player Scores! -> AI-Colored Glass Shatter + 2s Pause
+          playerWins++;
+          combo++;
+          score += (300 + combo * 100) * level;
+          if (score > bestScore) {
+            bestScore = score;
+            localStorage.setItem("cb3d_best_score", String(bestScore));
+          }
+          pausedTimer = 2.0;
+          spawnGlassBreak(ball.x, ball.y, 1, theme.ai);
+          showBanner(playerWins >= 5 ? `LEVEL ${level} CLEAR!` : `POINT! (${playerWins}/5)`, 1.9);
+        }
+      }
+    }
+
+    function endGame(victory) {
+      running = false;
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem("cb3d_best_score", String(bestScore));
+      }
+      ovTitle.textContent = victory ? "CHAMPION! 全破通關" : "GAME OVER";
+      ovDesc.textContent = victory
+        ? `太神了！你擊敗了全部 8 個等級的對手，最終得分 ${score} 分！`
+        : `止步於第 ${level} 關（本關進度 ${playerWins}/5 球），最終得分 ${score} 分。`;
+      ovBest.textContent = `BEST SCORE: ${bestScore} | MAX LEVEL: ${maxLevel}`;
+      document.getElementById("start-btn").textContent = "PLAY AGAIN";
+      overlay.style.display = "flex";
+    }
+
+    function draw() {
+      ctx.save();
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, W, H);
+
+      if (shakeTime > 0) {
+        const mag = shakeTime * 22;
+        ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+      }
+
+      const theme = LEVEL_THEMES[(level - 1) % LEVEL_THEMES.length];
+
+      // 1. Draw 3D Corridor Tunnel (Dimmed 20% for clear foreground contrast)
+      ctx.strokeStyle = theme.wall;
+      ctx.lineWidth = 1.4;
+      const steps = 6;
+      for (let i = 0; i <= steps; i++) {
+        const z = i / steps;
+        const tl = project(-1, -MAX_Y, z);
+        const br = project(1, MAX_Y, z);
+        ctx.globalAlpha = i === 0 ? 0.72 : 0.36;
+        ctx.strokeRect(tl.sx, tl.sy, br.sx - tl.sx, br.sy - tl.sy);
+      }
+      // Corner longitudinal lines
+      ctx.globalAlpha = 0.42;
+      const corners = [[-1, -MAX_Y], [1, -MAX_Y], [1, MAX_Y], [-1, MAX_Y]];
+      corners.forEach(([x, y]) => {
+        const p0 = project(x, y, 0);
+        const p1 = project(x, y, 1);
+        ctx.beginPath();
+        ctx.moveTo(p0.sx, p0.sy);
+        ctx.lineTo(p1.sx, p1.sy);
+        ctx.stroke();
+      });
+
+      // Dynamic Ball Depth Tracker Frame
+      if (running && pausedTimer <= 0) {
+        const dtl = project(-1, -MAX_Y, ball.z);
+        const dbr = project(1, MAX_Y, ball.z);
+        ctx.strokeStyle = theme.player;
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(dtl.sx, dtl.sy, dbr.sx - dtl.sx, dbr.sy - dtl.sy);
+      }
+      ctx.globalAlpha = 1;
+
+      // 2. AI Paddle (Far End Z=1)
+      const aiTL = project(ai.x - PADDLE_W / 2, ai.y - PADDLE_H / 2, 1);
+      const aiBR = project(ai.x + PADDLE_W / 2, ai.y + PADDLE_H / 2, 1);
+      ctx.fillStyle = theme.ai + "33";
+      ctx.strokeStyle = theme.ai;
+      ctx.lineWidth = 2;
+      ctx.fillRect(aiTL.sx, aiTL.sy, aiBR.sx - aiTL.sx, aiBR.sy - aiTL.sy);
+      ctx.strokeRect(aiTL.sx, aiTL.sy, aiBR.sx - aiTL.sx, aiBR.sy - aiTL.sy);
+
+      // 3. Ball Curve Ribbon Trail & Orange-Yellow Glowing Ball
+      if (pausedTimer <= 0) {
+        for (let i = 0; i < ball.trail.length; i++) {
+          const tr = ball.trail[i];
+          const tp = project(tr.x, tr.y, tr.z);
+          const ratio = (i + 1) / ball.trail.length;
+          ctx.beginPath();
+          ctx.arc(tp.sx, tp.sy, BALL_R * scaleBase * tp.scale * ratio * 0.85, 0, Math.PI * 2);
+          ctx.fillStyle = tr.smash
+            ? `rgba(255, 80, 30, ${ratio * 0.35})`
+            : `rgba(255, 175, 0, ${ratio * 0.28})`;
+          ctx.fill();
+        }
+
+        const bp = project(ball.x, ball.y, ball.z);
+        const br = Math.max(4, BALL_R * scaleBase * bp.scale);
+
+        // Spin aura ring
+        const spinMag = Math.hypot(ball.spinX, ball.spinY);
+        if (spinMag > 0.25) {
+          ctx.beginPath();
+          ctx.arc(bp.sx, bp.sy, br * 1.38, 0, Math.PI * 2);
+          ctx.strokeStyle = ball.smash ? "#ff3b1f" : "#ff8800";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+
+        const grad = ctx.createRadialGradient(bp.sx - br * 0.3, bp.sy - br * 0.3, br * 0.1, bp.sx, bp.sy, br);
+        grad.addColorStop(0, "#fff6cc");
+        grad.addColorStop(0.45, "#ffbb00");
+        grad.addColorStop(1, "#ff6600");
+        ctx.beginPath();
+        ctx.arc(bp.sx, bp.sy, br, 0, Math.PI * 2);
+        ctx.fillStyle = grad;
+        ctx.fill();
+      }
+
+      // 4. Player Translucent Paddle + Sweet Spot Box (Near End Z=0)
+      const pTL = project(player.x - PADDLE_W / 2, player.y - PADDLE_H / 2, 0);
+      const pBR = project(player.x + PADDLE_W / 2, player.y + PADDLE_H / 2, 0);
+      const pw = pBR.sx - pTL.sx;
+      const ph = pBR.sy - pTL.sy;
+
+      ctx.fillStyle = theme.player + "22";
+      ctx.strokeStyle = theme.player;
+      ctx.lineWidth = 2.6;
+      ctx.fillRect(pTL.sx, pTL.sy, pw, ph);
+      ctx.strokeRect(pTL.sx, pTL.sy, pw, ph);
+
+      // Sweet Spot Center Frame
+      const sw = pw * 0.34;
+      const sh = ph * 0.34;
+      ctx.strokeStyle = "rgba(255, 220, 80, 0.75)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(pTL.sx + (pw - sw) / 2, pTL.sy + (ph - sh) / 2, sw, sh);
+
+      // 5. Hit Ripples & Glass Shatter Effects
+      ripples.forEach((rp) => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, rp.alpha);
+        ctx.strokeStyle = rp.color;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      cracks.forEach((ck) => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, ck.alpha);
+        ctx.strokeStyle = ck.color;
+        ctx.lineWidth = 1.8;
+        for (let k = 0; k < 10; k++) {
+          const ang = (k / 10) * Math.PI * 2 + 0.2;
+          ctx.beginPath();
+          ctx.moveTo(ck.x, ck.y);
+          ctx.lineTo(ck.x + Math.cos(ang) * 75, ck.y + Math.sin(ang) * 75);
+          ctx.stroke();
+        }
+        ctx.restore();
+      });
+
+      shards.forEach((s) => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, s.alpha);
+        ctx.translate(s.x, s.y);
+        ctx.rotate(s.rot);
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -s.size);
+        ctx.lineTo(s.size * 0.8, s.size * 0.6);
+        ctx.lineTo(-s.size * 0.7, s.size * 0.4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      });
+
+      // 6. Top HUD
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 14px monospace";
+      ctx.textAlign = "left";
+      ctx.fillText(`LV ${level}/8  WINS ${playerWins}/5`, 14, 24);
+      ctx.fillStyle = "#ffaa00";
+      ctx.fillText(`SPD LV ${speedLv}/20`, 14, 44);
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = theme.player;
+      ctx.fillText(`MISS LEFT: ${"●".repeat(missesLeft)}${"○".repeat(Math.max(0, 3 - missesLeft))}`, W - 110, 24);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillText(`SCORE: ${score}`, W - 110, 44);
+
+      // Center Action Banner
+      if (bannerTimer > 0) {
+        ctx.textAlign = "center";
+        ctx.font = "900 26px monospace";
+        ctx.fillStyle = "#ffdd33";
+        ctx.shadowColor = "#000";
+        ctx.shadowBlur = 8;
+        ctx.fillText(bannerText, cx, cy - 28);
+        ctx.shadowBlur = 0;
+      }
+
+      ctx.restore();
+    }
+
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
